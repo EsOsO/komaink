@@ -75,24 +75,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     }
                 }
                 ProfilesCmd::Show { id } => {
-                    let mut p = registry.get(&id)?.clone();
-                    let pipeline = cfg
-                        .pipeline
-                        .clone()
-                        .unwrap_or_else(|| p.effective_pipeline());
-                    p.pipeline = None;
-                    #[derive(Serialize)]
-                    struct Show<'a> {
-                        profile: &'a komaink_core::profile::Profile,
-                        pipeline: &'a komaink_core::pipeline::PipelineSpec,
+                    let p = registry.get(&id)?;
+                    print!("{}", profile_toml(p)?);
+                    if cfg.pipeline.is_some() {
+                        println!(
+                            "\n# Note: the [pipeline] in your configuration replaces this profile pipeline."
+                        );
                     }
-                    print!(
-                        "{}",
-                        toml::to_string_pretty(&Show {
-                            profile: &p,
-                            pipeline: &pipeline
-                        })?
-                    );
                 }
             }
             Ok(ExitCode::SUCCESS)
@@ -327,6 +316,29 @@ fn convert(
     } else {
         ExitCode::SUCCESS
     })
+}
+
+/// A profile as a `[profiles.<id>]` table that can be pasted into the config file.
+fn profile_toml(p: &komaink_core::profile::Profile) -> Result<String> {
+    let mut t = toml::Table::new();
+    t.insert("name".into(), p.name.clone().into());
+    t.insert("width".into(), i64::from(p.width).into());
+    t.insert("height".into(), i64::from(p.height).into());
+    t.insert("dpi".into(), i64::from(p.dpi).into());
+    t.insert("color".into(), p.color.into());
+    t.insert("gray_levels".into(), i64::from(p.gray_levels).into());
+    // Via the shortest decimal form so 1.8f32 prints as 1.8, not 1.7999999523162842.
+    let gamma: f64 = p.gamma.to_string().parse()?;
+    t.insert("gamma".into(), gamma.into());
+    t.insert(
+        "pipeline".into(),
+        toml::Value::try_from(p.effective_pipeline())?,
+    );
+    let mut profiles = toml::Table::new();
+    profiles.insert(p.id.clone(), t.into());
+    let mut root = toml::Table::new();
+    root.insert("profiles".into(), profiles.into());
+    Ok(toml::to_string_pretty(&root)?)
 }
 
 fn ratio(bytes_in: u64, bytes_out: u64) -> String {

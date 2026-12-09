@@ -192,16 +192,19 @@ pub const EXAMPLE_CONFIG: &str = r#"# KomaInk configuration
 # Write KOReader sidecar settings next to each output
 # koreader = true
 # Output name template. Placeholders: {stem} {series} {title} {volume} {number}
-# {writer} {publisher} {year}; ":02" zero-pads numbers; "/" creates folders.
+# {writer} {publisher} {year}; ":02" zero-pads numbers; "[...]" is dropped when
+# a placeholder inside it is empty; "/" creates folders under the output folder.
 # naming = "{series}/{series}[ v{volume:02}][ c{number:03}]"
 
 # Custom profiles: inherit from a built-in one and change what you need.
+# `komaink profiles show <id>` prints a complete profile you can paste here.
 # [profiles.my-kobo]
 # inherits = "kobo-libra-colour"
 # name = "My Kobo, darker"
 # gamma = 2.0
 #
-# Or define a device from scratch:
+# Or define a device from scratch (only width and height are required; the
+# others default to: name: the id, dpi: 300, color: false, gray_levels: 16, gamma: 1.8):
 # [profiles.my-device]
 # name = "My device"
 # width = 1200
@@ -210,8 +213,15 @@ pub const EXAMPLE_CONFIG: &str = r#"# KomaInk configuration
 # color = false
 # gray_levels = 16
 # gamma = 1.8
+#
+# A profile can carry its own pipeline, used instead of the derived default:
+# [[profiles.my-device.pipeline.step]]
+# name = "resize"
+#
+# [[profiles.my-device.pipeline.step]]
+# name = "dither"
 
-# Pipeline used for every profile (overrides the profile default pipeline).
+# Pipeline used for every profile (replaces the profile pipeline).
 # Steps run in order; see `komaink steps list` and `komaink steps show <name>`.
 # [[pipeline.step]]
 # name = "split"

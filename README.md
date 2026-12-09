@@ -1,11 +1,11 @@
 # KomaInk
 
 **KomaInk** converts and optimizes manga volumes (CBZ files or folders of
-images) for e-readers and tablets. Every page flows through a fully
-configurable image pipeline (split spreads, crop margins, resize to the
-native resolution, sharpen, gray levels, dithering…) tuned by a **device
-profile**, and the result is written as a clean CBZ with updated
-`ComicInfo.xml` and optional **KOReader** settings.
+images) for e-readers and tablets. Every page flows through a configurable
+image pipeline (split spreads, crop margins, resize to the screen
+resolution, sharpen, reduce gray levels, dithering…) tuned by a **device
+profile**. The result is a clean CBZ with an updated `ComicInfo.xml` and,
+optionally, **KOReader** settings.
 
 ```
 komaink convert "~/manga/Vagabond" -o ~/out -p kobo-libra-colour --koreader
@@ -14,27 +14,31 @@ komaink convert "~/manga/Vagabond" -o ~/out -p kobo-libra-colour --koreader
 ## Features
 
 - Input: a single `.cbz`, a folder of images, or a library folder scanned
-  recursively (the folder structure is mirrored in the output).
-- Built-in profiles for Kobo, Kindle, PocketBook, Boox, reMarkable and tablets;
-  custom profiles in TOML with inheritance.
+  recursively. By default the input folder structure is mirrored in the
+  output; a naming template can build its own tree instead.
+- 16 built-in device profiles (Kobo, Kindle, PocketBook, Boox, reMarkable,
+  generic tablet); custom profiles in TOML with inheritance.
 - Composable pipeline: reorder, enable, disable and tune steps from TOML or
   from the command line.
-- Smart encoding: 4-bit grayscale PNG for e-ink pages, JPEG for color pages.
+- Smart encoding: grayscale pages as PNG (4-bit when reduced to 16 gray
+  levels), color pages as JPEG.
 - `ComicInfo.xml` preserved and updated (page list, page count, reading
-  direction) with command-line overrides.
-- KOReader: right-to-left page turning, `<book>.sdr/metadata.cbz.lua` sidecar,
-  naming template for a tidy library.
-- Parallel processing, progress bars, dry-run, single-page preview, JSON report.
+  direction), missing series/volume/number/year guessed from the file name,
+  command-line overrides.
+- KOReader: `<book>.sdr/metadata.cbz.lua` sidecar (right-to-left page turns,
+  full-page zoom, book info) and a naming template for a tidy library.
+- Parallel page processing, progress bars, dry-run, single-page preview,
+  JSON report.
 - Incremental: up-to-date volumes are skipped (`--force` to redo).
 
 ## Installation
 
-With Nix (flakes):
+From a checkout of this repository, with Nix (flakes enabled):
 
 ```sh
-nix run github:komaink/komaink -- --help      # run directly
-nix profile install .                          # from a checkout
+nix run . -- --help                   # run without installing
 nix build && ./result/bin/komaink --help
+nix profile install .                 # install into your profile
 ```
 
 With Cargo (Rust ≥ 1.80):
@@ -42,6 +46,8 @@ With Cargo (Rust ≥ 1.80):
 ```sh
 cargo install --path crates/komaink-cli
 ```
+
+KomaInk is pure Rust and needs no system libraries.
 
 ## Quick start
 
@@ -69,89 +75,143 @@ komaink convert ~/manga -o out -p kobo-sage --dry-run
 | Command | Description |
 |---|---|
 | `convert <INPUT>... -o <DIR>` | Convert volumes |
-| `preview <INPUT> --page N -o <FILE>` | Process one page and save it |
-| `profiles list` / `profiles show <ID>` | Device profiles (`show` prints TOML you can copy) |
-| `steps list` / `steps show <NAME>` | Pipeline steps and their parameters |
-| `config init` / `config path` | Create/locate the configuration file |
+| `preview <INPUT> [--page N] -o <FILE>` | Process one page and save it as an image |
+| `profiles list` / `profiles show <ID>` | Device profiles (`show` prints TOML you can paste into the config file) |
+| `steps list` / `steps show <NAME>` | Pipeline steps, their parameters and defaults |
+| `config init [--path FILE] [--force]` | Write a commented example configuration (never overwrites without `--force`) |
+| `config path` | Print the location of the user configuration file |
 
-Main `convert` / `preview` options:
+Global options (before or after the command): `--config FILE`,
+`--no-user-config`, `-v` (info) / `-vv` (debug), `-q` (errors only). The
+`KOMAINK_LOG` environment variable accepts a
+[tracing filter](https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html)
+(e.g. `KOMAINK_LOG=komaink_core=trace`) and overrides `-v`/`-q`.
+
+Options shared by `convert` and `preview`:
 
 | Option | Meaning |
 |---|---|
-| `-p, --profile <ID>` | Target device |
-| `-d, --direction auto\|rtl\|ltr` | Reading direction (auto = ComicInfo `Manga`, else right-to-left) |
-| `-f, --format auto\|png\|jpeg`, `--quality N` | Image encoding |
+| `-p, --profile <ID>` | Target device (required unless `defaults.profile` is set) |
+| `-d, --direction auto\|rtl\|ltr` | Reading direction. `auto`: left-to-right if `ComicInfo.xml` has `Manga` = `No`, otherwise right-to-left |
+| `-f, --format auto\|png\|jpeg` | Image format inside the CBZ (see [Encoding](#encoding)) |
+| `--quality N` | JPEG quality 1–100 (default 85) |
 | `--width`, `--height` | Override the profile resolution |
-| `--pipeline a,b,c` | Replace the step order |
-| `--step name[:k=v,...]` | Enable/add a step and set parameters |
-| `--set name.key=value` | Change one parameter |
-| `--no-step name` | Disable a step |
-| `--series --title --volume --number --writer --penciller --publisher --year --language --genre --summary` | ComicInfo overrides |
-| `--naming <TEMPLATE>` | Output name, e.g. `{series}/{series}[ v{volume:02}][ c{number:03}]` |
-| `--koreader` / `--no-koreader` | Write KOReader sidecar |
-| `--force`, `-n/--dry-run`, `-j/--jobs N`, `--report FILE` | Run control |
+| `--pipeline a,b,c` | Replace the step order (steps already configured keep their parameters) |
+| `--step name[:k=v,...]` | Enable a step, or append it if absent, and set parameters (repeatable) |
+| `--set name.key=value` | Change one parameter of a step in the pipeline; `name.enabled=false` disables it (repeatable) |
+| `--no-step name` | Disable a step (repeatable) |
+| `--series --title --volume --number --writer --penciller --publisher --year --language --genre --summary` | `ComicInfo.xml` overrides (`--language` is the ISO code, e.g. `ja`) |
+
+`convert` only:
+
+| Option | Meaning |
+|---|---|
+| `-o, --output <DIR>` | Output folder |
+| `--naming <TEMPLATE>` | Output path template, e.g. `{series}/{series}[ v{volume:02}][ c{number:03}]` |
+| `--koreader` / `--no-koreader` | Write (or not) the KOReader sidecar; default off |
+| `--force` | Re-convert volumes even if up to date |
+| `-n, --dry-run` | Show the plan and the effective pipeline, write nothing |
+| `-j, --jobs N` | Worker threads for page processing (default: all cores) |
+| `--report FILE` | Write a JSON report |
+
+`preview` only: `--page N` (1-based, default 1) and `-o FILE`. The extension
+of `FILE` is replaced by the one of the encoded format (`.png` or `.jpg`).
+When the page is a spread that gets split, the second half is saved as
+`FILE-2.ext`. Each written file is printed with its size and resolution.
 
 ## Device profiles
 
-A profile describes the screen: `width`, `height` (portrait pixels), `dpi`,
-`color`, `gray_levels` (16 on e-ink, 256 on LCD/OLED) and the default `gamma`.
-Built-in profiles:
+A profile describes the target screen:
 
-| ID | Device | Resolution | Color |
-|---|---|---|---|
-| `kobo-clara-bw` | Kobo Clara BW | 1072×1448 | no |
-| `kobo-clara-colour` | Kobo Clara Colour | 1072×1448 | yes |
-| `kobo-libra-colour` | Kobo Libra Colour | 1264×1680 | yes |
-| `kobo-sage` | Kobo Sage | 1440×1920 | no |
-| `kobo-elipsa-2e` | Kobo Elipsa 2E | 1404×1872 | no |
-| `kindle-paperwhite-5` | Kindle Paperwhite 5 | 1236×1648 | no |
-| `kindle-scribe` | Kindle Scribe | 1860×2480 | no |
-| `kindle-colorsoft` | Kindle Colorsoft | 1264×1680 | yes |
-| `pocketbook-inkpad-color-3` | PocketBook InkPad Color 3 | 1404×1872 | yes |
-| `boox-palma` | Boox Palma | 824×1648 | no |
-| `boox-page` | Boox Page | 1264×1680 | no |
-| `boox-note-air-3c` | Boox Note Air 3 C | 1404×1872 | yes |
-| `boox-tab-ultra-c-pro` | Boox Tab Ultra C Pro | 1860×2480 | yes |
-| `remarkable-2` | reMarkable 2 | 1404×1872 | no |
-| `remarkable-paper-pro` | reMarkable Paper Pro | 1620×2160 | yes |
-| `tablet` | Generic tablet (iPad/Android) | 1536×2048 | yes |
+| Field | Used by |
+|---|---|
+| `width`, `height` | `resize` (portrait pixels; landscape spreads are handled by `split`) |
+| `color` | `grayscale` in `auto` mode (black-and-white devices get gray pages) |
+| `gray_levels` | `quantize` (2–256); the default pipeline adds `quantize` only when < 256 |
+| `gamma` | `levels` (default gamma; > 1 darkens midtones, which suits e-ink) |
+| `dpi` | Informational only (shown by `profiles list`); no step uses it |
+| `pipeline` | Optional pipeline that replaces the derived default |
+
+Built-in profiles (`komaink profiles list`):
+
+| ID | Device | Resolution | DPI | Color | Levels | Gamma |
+|---|---|---|---|---|---|---|
+| `kobo-clara-bw` | Kobo Clara BW | 1072×1448 | 300 | no | 16 | 1.8 |
+| `kobo-clara-colour` | Kobo Clara Colour | 1072×1448 | 300 | yes | 16 | 1.8 |
+| `kobo-libra-colour` | Kobo Libra Colour | 1264×1680 | 300 | yes | 16 | 1.8 |
+| `kobo-sage` | Kobo Sage | 1440×1920 | 300 | no | 16 | 1.8 |
+| `kobo-elipsa-2e` | Kobo Elipsa 2E | 1404×1872 | 227 | no | 16 | 1.8 |
+| `kindle-paperwhite-5` | Kindle Paperwhite 5 (11th gen) | 1236×1648 | 300 | no | 16 | 1.8 |
+| `kindle-scribe` | Kindle Scribe | 1860×2480 | 300 | no | 16 | 1.8 |
+| `kindle-colorsoft` | Kindle Colorsoft | 1264×1680 | 300 | yes | 16 | 1.8 |
+| `pocketbook-inkpad-color-3` | PocketBook InkPad Color 3 | 1404×1872 | 300 | yes | 16 | 1.8 |
+| `boox-palma` | Boox Palma | 824×1648 | 300 | no | 16 | 1.8 |
+| `boox-page` | Boox Page | 1264×1680 | 300 | no | 16 | 1.8 |
+| `boox-note-air-3c` | Boox Note Air 3 C | 1404×1872 | 300 | yes | 16 | 1.8 |
+| `boox-tab-ultra-c-pro` | Boox Tab Ultra C Pro | 1860×2480 | 300 | yes | 16 | 1.8 |
+| `remarkable-2` | reMarkable 2 | 1404×1872 | 226 | no | 16 | 1.8 |
+| `remarkable-paper-pro` | reMarkable Paper Pro | 1620×2160 | 229 | yes | 16 | 1.8 |
+| `tablet` | Generic tablet (iPad / Android) | 1536×2048 | 264 | yes | 256 | 1.0 |
+
+Resolutions are the panels' nominal values; if your device differs, use
+`--width`/`--height` or a custom profile. Color e-ink panels (Kaleido)
+show color at a lower density than gray; the profiles use the gray
+resolution.
 
 Custom profiles go in the configuration file (see below):
 
 ```toml
-[profiles.my-kobo]
+[profiles.my-kobo]             # inherit and change what you need
 inherits = "kobo-libra-colour"
 gamma = 2.0
 
-[profiles.kobo-sage]   # same id as a built-in: tweak the built-in
+[profiles.kobo-sage]           # same id as a built-in: tweak the built-in
 gray_levels = 8
+
+[profiles.my-device]           # from scratch: width and height are required,
+width = 1200                   # the rest defaults to name = id, dpi = 300,
+height = 1600                  # color = false, gray_levels = 16, gamma = 1.8
+
+[[profiles.my-device.pipeline.step]]   # optional profile pipeline
+name = "resize"
+
+[[profiles.my-device.pipeline.step]]
+name = "dither"
 ```
+
+An inherited profile without `name` is named after its id. Profiles may
+inherit from other custom profiles (cycles are rejected).
+`komaink profiles show <ID>` prints a complete `[profiles.<ID>]` table,
+including its pipeline, ready to be copied and edited.
 
 ## Pipeline
 
-The default pipeline is derived from the profile:
+Unless the profile defines its own, the pipeline is derived from the profile:
 
 ```
-split > autocrop > [denoise, disabled] > grayscale > levels > resize > sharpen > quantize (e-ink only)
+split > autocrop > denoise (disabled) > grayscale > levels > resize > sharpen > quantize (only if gray_levels < 256)
 ```
 
-| Step | What it does | Main parameters |
+| Step | What it does | Parameters (default) |
 |---|---|---|
-| `split` | Handles double-page spreads | `mode` split/rotate/keep/both, `order`, `ratio`, `skip_first` |
-| `autocrop` | Removes white/black margins | `background`, `threshold`, `tolerance`, `max`, `padding` |
-| `denoise` | Median filter | `radius` |
-| `grayscale` | Converts to gray (B/W devices, gray-looking pages) | `mode` auto/always/detect, `tolerance`, `max_color` |
-| `levels` | Auto-levels, gamma, contrast | `auto`, `black_clip`, `white_clip`, `gamma`, `contrast` |
-| `resize` | Fits the screen | `mode` fit/width/height/stretch, `filter`, `upscale`, `downscale`, `width`, `height` |
-| `sharpen` | Unsharp mask | `sigma`, `amount`, `threshold` |
-| `quantize` | Reduces gray levels | `levels`, `dither` none/floyd-steinberg/ordered, `color` |
-| `dither` | `quantize` with Floyd–Steinberg by default | same as `quantize` |
+| `split` | Handles landscape double-page spreads | `mode` split/rotate/keep/both (`split`), `order` auto/rtl/ltr (`auto` = reading direction), `ratio` (1.0: width/height above which a page is a spread), `skip_first` (false) |
+| `autocrop` | Removes uniform white/black margins | `background` auto/white/black (`auto`), `threshold` (24), `tolerance` (0.005), `max` (0.2: max fraction removed per side), `padding` (0 px) |
+| `denoise` | Median filter, for JPEG artifacts and scan noise | `radius` 1–3 (1) |
+| `grayscale` | Converts to gray | `mode` auto/always/detect (`auto`: always on B/W profiles, only for gray-looking pages on color profiles), `tolerance` (16), `max_color` (0.005) |
+| `levels` | Auto-levels, gamma, contrast | `auto` (true), `black_clip` (0.5 %), `white_clip` (0.5 %), `gamma` (profile), `contrast` (0.0) |
+| `resize` | Fits the screen keeping the aspect ratio | `mode` fit/width/height/stretch (`fit`), `filter` lanczos3/catmull-rom/gaussian/triangle/nearest (`lanczos3`), `upscale` (true), `downscale` (true), `width`/`height` (profile) |
+| `sharpen` | Unsharp mask | `sigma` (1.0), `amount` (0.6), `threshold` (2) |
+| `quantize` | Reduces gray levels | `levels` (profile), `dither` none/floyd-steinberg/ordered (`none`), `color` (false: color pages are left alone) |
+| `dither` | `quantize` with `dither = "floyd-steinberg"` by default | same as `quantize` |
 
-Use `komaink steps show <name>` for the full documentation and defaults.
-Every step also accepts `enabled = false`.
+`komaink steps show <name>` prints the exact description of every
+parameter. Every step also accepts `enabled = false`. Unknown steps or
+parameters and invalid values are reported as errors before anything is
+converted.
 
-A pipeline in TOML (in the config file or a file passed with `--config`)
-replaces the profile default; steps run in the order written:
+A `[[pipeline.step]]` list in the configuration file (or in a file passed
+with `--config`) replaces the profile pipeline for every profile; steps run
+in the order written and parameters not listed keep their defaults:
 
 ```toml
 [[pipeline.step]]
@@ -171,37 +231,89 @@ name = "dither"
 levels = 16
 ```
 
-Command-line overrides are applied on top, in this order: `--pipeline`,
-`--step`, `--set`, `--no-step`.
+The effective pipeline is chosen as follows (first match wins), then the
+command-line overrides are applied in this order: `--pipeline`, `--step`,
+`--set`, `--no-step`.
 
-## Configuration file
+1. the `[pipeline]` of the last configuration file that has one
+   (`--config FILE`, then the user configuration);
+2. the `pipeline` of the selected profile;
+3. the pipeline derived from the profile.
 
-`komaink config init` writes a commented example to
-`~/.config/komaink/config.toml` (`komaink config path` prints the location).
-It can contain `[defaults]` (`profile`, `format`, `quality`, `direction`,
-`koreader`, `naming`), `[profiles.*]` and a `[[pipeline.step]]` list.
-Precedence: built-in profile < user config < `--config FILE` < command line.
-Use `--no-user-config` to ignore the user file.
+`komaink convert ... --dry-run` prints the effective pipeline as TOML.
+
+Tips:
+
+- Low-resolution sources (e.g. 784 px web chapters) are upscaled to the
+  screen by default, which makes files bigger; use
+  `--set resize.upscale=false` to keep them small and let the reader scale.
+- `--set split.mode=rotate` keeps spreads whole and rotates them;
+  `both` emits the whole spread rotated followed by its two halves.
+
+## Encoding
+
+- `auto` (default): pages that are grayscale after the pipeline are written
+  as PNG, color pages as JPEG (`--quality`, default 85).
+- Gray PNGs are stored with 4-bit depth when every pixel is one of the 16
+  levels 0, 17, …, 255 (that is, after `quantize`/`dither` with 16, 4 or 2
+  levels); otherwise 8-bit.
+- `png` / `jpeg` force one format for every page.
+
+## Input and output
+
+- A `.cbz` file, or a folder that directly contains images, is one volume.
+  Any other folder is scanned recursively (in natural order) for `.cbz`
+  files and image folders; hidden entries, `*.sdr` folders and `__MACOSX`
+  are skipped. Only CBZ (ZIP) archives are supported, not CBR/RAR/PDF.
+- Pages are the images in the volume (`jpg`, `jpeg`, `png`, `webp`, `gif`,
+  `bmp`) in natural order (`2.png` before `10.png`); the format is detected
+  from the content, so mislabeled files work. Pages that cannot be decoded
+  are skipped and reported.
+- Each output CBZ contains `ComicInfo.xml` as the first entry followed by
+  the pages renamed `000.png`, `001.jpg`, … It is written to a temporary
+  file and renamed, so an interrupted run never leaves a truncated CBZ.
+- Default output path: `<DIR>/<input subfolders>/<input name>.cbz`.
+- If two volumes would be written to the same file, KomaInk stops before
+  converting anything and lists them.
+- The exit code is non-zero if any volume failed; the other volumes are
+  still converted.
+
+The dry-run lists, for every volume, `convert` or `skip` (up to date), the
+page count and the output path. The JSON report (`--report`) contains the
+`profile`, the `pipeline` summary and, per volume, `input`, `output`,
+`status`, `error`, `pages_in`, `pages_out`, `bytes_in`, `bytes_out`,
+`millis`, `direction` and `skipped_pages`.
 
 ## Metadata and KOReader
 
-- An existing `ComicInfo.xml` is preserved (including unknown fields); KomaInk
-  regenerates `<Pages>` and sets `PageCount` and `Manga` (`YesAndRightToLeft`
-  for right-to-left volumes). `--series`, `--volume`, … override fields.
+- An existing `ComicInfo.xml` is preserved (including unknown fields);
+  KomaInk regenerates `<Pages>` and sets `PageCount` and `Manga`
+  (`YesAndRightToLeft` for right-to-left volumes, `No` for left-to-right
+  volumes that had no value). `--series`, `--volume`, … override fields.
 - Missing `Series`, `Volume`, `Number` and `Year` are guessed from the file
-  name (e.g. `Chainsaw Man v01 (2020) (Digital)`, `Tower Dungeon c011 (2024)`,
-  `Dandadan 220`). Values in `ComicInfo.xml` and CLI overrides take precedence.
-- `--koreader` writes `<book>.sdr/metadata.cbz.lua` next to the CBZ with the
-  title/series/authors, `inverse_reading_order` for right-to-left volumes and
-  full-page zoom. Copy the `.sdr` folder along with the book.
+  name, e.g. `Chainsaw Man v01 (2020) (Digital)` → series *Chainsaw Man*,
+  volume 1, year 2020; `Tower Dungeon c011 (2024)` → chapter 11;
+  `Dandadan 220` → chapter 220. Bracketed groups are ignored. Values in
+  `ComicInfo.xml` and command-line overrides take precedence.
+- `--koreader` writes `<book>.sdr/metadata.cbz.lua` next to the CBZ. It
+  contains `doc_props` (title, authors from Writer/Penciller, series,
+  series index from Volume or Number, language, description from Summary),
+  `doc_pages`, `inverse_reading_order` (true for right-to-left volumes,
+  so the page-turn taps/swipes are mirrored) and `zoom_mode = "page"`.
+  These are KOReader's own setting keys; KOReader may refresh the book
+  info from the file when it opens it. Copy the `.sdr` folder along with
+  the book. The title is `Series vN` for volumes and `Series #N` for
+  chapters, unless `ComicInfo.xml` has a `Title`.
 
 ### Naming templates
 
-`--naming` sets the output path (without `.cbz`). Placeholders: `{stem}`
-(input name), `{series}`, `{title}`, `{volume}`, `{number}`, `{writer}`,
-`{publisher}`, `{year}`; `{volume:02}` zero-pads numbers. Text inside `[...]`
-is dropped when one of its placeholders is empty, so one template works for
-both volumes and chapters:
+`--naming` (or `defaults.naming`) sets the output path relative to the
+output folder, without `.cbz`. Placeholders: `{stem}` (input name),
+`{series}`, `{title}`, `{volume}`, `{number}`, `{writer}`, `{publisher}`,
+`{year}`; `{volume:02}` zero-pads numbers (also decimals: `43.5` →
+`043.5` with `:03`). Text inside `[...]` is dropped when one of its
+placeholders is empty, so one template works for both volumes and
+chapters:
 
 ```
 --naming "{series}/{series}[ v{volume:02}][ c{number:03}]"
@@ -209,16 +321,37 @@ both volumes and chapters:
 #  Chainsaw Man 176 (2024) (Digital) (1r0n).cbz -> Chainsaw Man/Chainsaw Man c176.cbz
 ```
 
-A template containing `/` builds its own folder tree under the output folder
-instead of mirroring the input folders. If two volumes would be written to the
-same file, KomaInk stops before converting anything and lists them.
+A template containing `/` builds its own folder tree directly under the
+output folder instead of mirroring the input folders. Characters not
+allowed in file names are replaced. If a template produces the same name
+for different volumes (e.g. `{series}` alone), add `{number}` or `{stem}`.
+
+## Configuration file
+
+`komaink config init` writes a commented example to
+`~/.config/komaink/config.toml` (`komaink config path` prints the
+location; `--path FILE` writes elsewhere). Sections:
+
+- `[defaults]`: `profile`, `format`, `quality`, `direction`, `koreader`,
+  `naming` (the last two apply to `convert`);
+- `[profiles.<id>]`: custom profiles (see above);
+- `[[pipeline.step]]`: a pipeline for every profile.
+
+The user file is read first, then the file given with `--config`
+(`--no-user-config` skips the user file). `[defaults]` values are merged key
+by key (the later file wins), profiles from both files are added, and a
+`[pipeline]` replaces the earlier one entirely. Command-line options always
+win. See [`examples/kobo-dither.toml`](examples/kobo-dither.toml).
 
 ## Caching
 
-Each output CBZ carries a fingerprint (input size/mtime + effective options +
-KomaInk version) in its archive comment. Re-running the same command skips
-up-to-date volumes; changing any option or the input re-converts them;
-`--force` always re-converts.
+Each output CBZ stores a fingerprint in its ZIP comment: KomaInk version,
+input size and modification time (of every image for image folders) and
+all effective options that affect the content (profile, pipeline, encoding,
+direction, metadata overrides, KOReader). Re-running the same command skips
+up-to-date volumes; changing any of these or the input re-converts them, as
+does a missing KOReader sidecar when `--koreader` is on. `--force` always
+re-converts.
 
 ## Development
 
@@ -235,11 +368,12 @@ cargo run -p komaink-cli -- convert ...
 Layout:
 
 - `crates/komaink-core` — library: profiles, pipeline engine and steps, CBZ
-  I/O, encoding, ComicInfo/KOReader, job orchestration (no terminal I/O, ready
-  for a future TUI/GUI).
+  I/O, encoding, ComicInfo/KOReader, job orchestration (no terminal I/O,
+  ready for a future TUI/GUI).
 - `crates/komaink-cli` — the `komaink` binary.
 
-See [docs/architecture.md](docs/architecture.md) for how to add a step.
+See [docs/architecture.md](docs/architecture.md) for the internals and how
+to add a step.
 
 ## License
 

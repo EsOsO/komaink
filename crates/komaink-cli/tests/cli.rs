@@ -346,14 +346,29 @@ fn listing_commands() {
             predicate::str::contains("kobo-libra-colour")
                 .and(predicate::str::contains("remarkable-2")),
         );
-    komaink(env.dir.path())
+    let out = komaink(env.dir.path())
         .args(["profiles", "show", "kindle-paperwhite-5"])
         .assert()
         .success()
         .stdout(
-            predicate::str::contains("[[pipeline.step]]")
-                .and(predicate::str::contains("width = 1236")),
-        );
+            predicate::str::contains("[profiles.kindle-paperwhite-5]")
+                .and(predicate::str::contains(
+                    "[[profiles.kindle-paperwhite-5.pipeline.step]]",
+                ))
+                .and(predicate::str::contains("width = 1236"))
+                .and(predicate::str::contains("gamma = 1.8\n")),
+        )
+        .get_output()
+        .stdout
+        .clone();
+    // The output is a valid configuration file.
+    std::fs::write(env.p("shown.toml"), &out).unwrap();
+    komaink(env.dir.path())
+        .arg("--config")
+        .arg(env.p("shown.toml"))
+        .args(["profiles", "show", "kindle-paperwhite-5"])
+        .assert()
+        .success();
     komaink(env.dir.path())
         .args(["steps", "show", "autocrop"])
         .assert()

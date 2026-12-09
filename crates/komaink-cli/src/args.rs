@@ -59,7 +59,7 @@ pub enum Command {
 pub enum ProfilesCmd {
     /// List available profiles
     List,
-    /// Show a profile and its default pipeline as TOML
+    /// Show a profile and its pipeline as TOML (ready to paste into the config file)
     Show { id: String },
 }
 
@@ -127,7 +127,7 @@ pub struct ProcessArgs {
     #[arg(short, long, value_name = "ID")]
     pub profile: Option<String>,
 
-    /// Reading direction (auto: from ComicInfo, right-to-left if unknown)
+    /// Reading direction (auto: left-to-right if ComicInfo has Manga=No, otherwise right-to-left)
     #[arg(short, long, value_enum)]
     pub direction: Option<DirectionArg>,
 
@@ -201,7 +201,7 @@ pub struct ConvertArgs {
     #[arg(required = true, value_name = "INPUT")]
     pub inputs: Vec<PathBuf>,
 
-    /// Output folder (input folder structure is mirrored)
+    /// Output folder (input folders are mirrored unless --naming contains "/")
     #[arg(short, long, value_name = "DIR")]
     pub output: PathBuf,
 
