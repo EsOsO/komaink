@@ -8,26 +8,30 @@ profile**. The result is a clean CBZ with an updated `ComicInfo.xml` and,
 optionally, **KOReader** settings.
 
 ```
-komaink convert "~/manga/Vagabond" -o ~/out -p kobo-libra-colour --koreader
+komaink convert ~/manga/Vagabond -o ~/out -p kobo-libra-colour --koreader
 ```
+
+For installation, examples and complete usage instructions, see the
+[user guide](docs/README.md).
 
 ## Features
 
 - Input: a single `.cbz`, a folder of images, or a library folder scanned
   recursively. By default the input folder structure is mirrored in the
   output; a naming template can build its own tree instead.
-- 16 built-in device profiles (Kobo, Kindle, PocketBook, Boox, reMarkable,
+- 34 built-in device profiles (Kobo, Kindle, PocketBook, Boox, reMarkable,
   generic tablet); custom profiles in TOML with inheritance.
 - Composable pipeline: reorder, enable, disable and tune steps from TOML or
   from the command line.
 - Smart encoding: grayscale pages as PNG (4-bit when reduced to 16 gray
   levels), color pages as JPEG.
-- `ComicInfo.xml` preserved and updated (page list, page count, reading
+- `ComicInfo.xml` metadata fields carried forward and updated (page list, page count, reading
   direction), missing series/volume/number/year guessed from the file name,
   command-line overrides.
 - KOReader: `<book>.sdr/metadata.cbz.lua` sidecar (right-to-left page turns,
   full-page zoom, book info) and a naming template for a tidy library.
-- Parallel page processing, progress bars, dry-run, single-page preview,
+- Parallel page processing, per-volume and overall progress bars with ETA,
+  dry-run, single-page preview,
   JSON report.
 - Incremental: up-to-date volumes are skipped (`--force` to redo).
 
@@ -116,8 +120,9 @@ Options shared by `convert` and `preview`:
 
 `preview` only: `--page N` (1-based, default 1) and `-o FILE`. The extension
 of `FILE` is replaced by the one of the encoded format (`.png` or `.jpg`).
-When the page is a spread that gets split, the second half is saved as
-`FILE-2.ext`. Each written file is printed with its size and resolution.
+When the page yields multiple images, additional files use `FILE-2.ext`,
+`FILE-3.ext`, and so on. Each written file is printed with its size and
+resolution.
 
 ## Device profiles
 
@@ -130,12 +135,11 @@ A profile describes the target screen:
 | `gray_levels` | `quantize` (2–256); the default pipeline adds `quantize` only when < 256 |
 | `pipeline` | Optional pipeline that replaces the derived default |
 
-Profiles hold only hardware characteristics. There is no DPI field:
-readers (KOReader included) scale each page to fit the screen in pixels,
-so only the pixel resolution matters; pages sized to the native
-resolution are displayed 1:1 whatever the panel density. There is no
-gamma field either: manufacturers do not publish one, so contrast is a
-pipeline setting (`levels.gamma`, see [Pipeline](#pipeline)).
+Profiles combine screen properties with optional processing settings. DPI
+is not used by the current pixel-based pipeline and is not a profile field;
+actual display scaling depends on the reader and its settings. Gamma is
+a pipeline setting (`levels.gamma`, see [Pipeline](#pipeline)), not a
+device profile field.
 
 Built-in profiles (`komaink profiles list`):
 
@@ -176,10 +180,10 @@ Built-in profiles (`komaink profiles list`):
 | `remarkable-paper-pro-move` | reMarkable Paper Pro Move | 954×1696 | yes | 16 |
 | `tablet` | Generic tablet (iPad / Android) | 1536×2048 | yes | 256 |
 
-Resolutions are the panels' native portrait values; if your device
-differs, use `--width`/`--height` or a custom profile. Color e-ink panels
-(Kaleido 3, Gallery 3) render color at a lower density than gray; the
-profiles use the full (gray) resolution.
+The table lists the portrait pixel dimensions configured for each device;
+if your device differs, use `--width`/`--height` or a custom profile.
+Some color e-ink screens have a lower effective color resolution than their
+grayscale resolution.
 
 Custom profiles go in the configuration file (see below):
 
@@ -209,7 +213,8 @@ including its pipeline, ready to be copied and edited.
 
 ## Pipeline
 
-Unless the profile defines its own, the pipeline is derived from the profile:
+Unless configuration or the profile defines a pipeline, it is derived from
+the profile:
 
 ```
 split > autocrop > denoise (disabled) > grayscale > levels > resize > sharpen > quantize
@@ -315,7 +320,8 @@ page count and the output path. The JSON report (`--report`) contains the
 
 ## Metadata and KOReader
 
-- An existing `ComicInfo.xml` is preserved (including unknown fields);
+- Existing `ComicInfo.xml` metadata fields are carried forward (including
+  unknown fields, but not top-level field attributes);
   KomaInk regenerates `<Pages>` and sets `PageCount` and `Manga`
   (`YesAndRightToLeft` for right-to-left volumes, `No` for left-to-right
   volumes that had no value). `--series`, `--volume`, … override fields.

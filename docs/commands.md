@@ -1,0 +1,171 @@
+# Commands
+
+```
+komaink [GLOBAL OPTIONS] <COMMAND>
+```
+
+| Command | Description |
+|---|---|
+| [`convert`](#convert) | Convert volumes into optimized CBZ files |
+| [`preview`](#preview) | Process one page and save it as an image |
+| [`profiles list`, `profiles show <ID>`](#profiles) | Device profiles |
+| [`steps list`, `steps show <NAME>`](#steps) | Pipeline steps and their parameters |
+| [`config init`, `config path`](#config) | Configuration file |
+
+## Global options
+
+Accepted before or after the command.
+
+| Option | Meaning |
+|---|---|
+| `--config <FILE>` | Additional [configuration file](configuration.md), read after the user one |
+| `--no-user-config` | Ignore the user configuration file |
+| `-v`, `--verbose` | More messages: `-v` info, `-vv` debug |
+| `-q`, `--quiet` | Only errors (no progress bars, no summary) |
+| `-h`, `--help` | Help for the command |
+| `-V`, `--version` | Version |
+
+The `KOMAINK_LOG` environment variable accepts a
+[tracing filter](https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html)
+(e.g. `KOMAINK_LOG=komaink_core=trace`) and overrides `-v`/`-q`.
+
+## convert
+
+```
+komaink convert [OPTIONS] --output <DIR> <INPUT>...
+```
+
+Converts every volume found in the inputs. An input is a `.cbz` file, a
+folder of images (one volume) or a folder scanned recursively for volumes
+(see [Input and output](input-output.md)).
+
+Volumes are converted one after the other; the pages of a volume are
+processed in parallel. If some volumes fail, the others are still converted
+and the exit code is non-zero. Discovery and planning errors stop the run
+before conversion starts.
+
+On an interactive terminal, a page progress bar shows the current volume's
+name, elapsed time and ETA. A total bar tracks completed volumes with its
+own elapsed time and ETA. The volume estimate is based on processed pages;
+the total estimate is based on completed volumes, so it becomes useful
+after the first volume and may fluctuate with volume size. Reading inputs
+and writing archives can add time beyond the page estimate. Bars refresh
+while processing and are hidden with `--quiet` or redirected standard error.
+
+### Processing options
+
+Shared with `preview`.
+
+| Option | Meaning |
+|---|---|
+| `-p, --profile <ID>` | Target device ([profiles](profiles.md)). Required unless `defaults.profile` is set |
+| `-d, --direction <auto\|rtl\|ltr>` | Reading direction. `auto` (default): left-to-right if `ComicInfo.xml` has `Manga` = `No`, otherwise right-to-left |
+| `-f, --format <auto\|png\|jpeg>` | Image format inside the CBZ. `auto` (default): PNG for gray pages, JPEG for color pages |
+| `--quality <1-100>` | JPEG quality (default 85) |
+| `--width <PX>`, `--height <PX>` | Override the profile screen resolution |
+| `--pipeline <a,b,c>` | Replace the step order |
+| `--step <name[:k=v,...]>` | Enable a step, or append it, and set parameters (repeatable) |
+| `--set <name.key=value>` | Change one step parameter (repeatable) |
+| `--no-step <name>` | Disable a step (repeatable) |
+
+The last four are explained in [Pipeline](pipeline.md#changing-the-pipeline-from-the-command-line).
+
+### Metadata options
+
+Shared with `preview`. They override the `ComicInfo.xml` fields of every
+converted volume (see [Metadata and KOReader](metadata-koreader.md)):
+
+`--series`, `--title`, `--volume`, `--number`, `--writer`, `--penciller`,
+`--publisher`, `--year`, `--language` (ISO code such as `ja`, `en`, `it`),
+`--genre`, `--summary`.
+
+They apply to all the volumes of the run, so use `--volume`/`--number`
+only when converting a single volume.
+
+### Output options
+
+| Option | Meaning |
+|---|---|
+| `-o, --output <DIR>` | Output folder (required) |
+| `--naming <TEMPLATE>` | Output path [template](metadata-koreader.md#naming-templates), e.g. `"{series}/{series}[ v{volume:02}]"` |
+| `--koreader` / `--no-koreader` | Write (or not) the [KOReader sidecar](metadata-koreader.md#koreader). Default: off, or `defaults.koreader` |
+| `--force` | Convert again even if the output is up to date |
+| `-n, --dry-run` | Print the plan and the effective pipeline, write nothing |
+| `-j, --jobs <N>` | Worker threads for page processing (default: all cores) |
+| `--report <FILE>` | Write a [JSON report](input-output.md#json-report) |
+
+### Examples
+
+```sh
+komaink convert "One Piece v01.cbz" -o out -p kobo-libra-colour
+komaink convert ~/manga/OnePiece -o out -p kindle-paperwhite-5 --koreader
+komaink convert vol.cbz -o out -p kobo-sage --step denoise --set sharpen.amount=1.0
+komaink convert ~/manga -o out -p kobo-sage --report run.json -q
+```
+
+## preview
+
+```
+komaink preview [OPTIONS] --output <FILE> <INPUT>
+```
+
+Runs the pipeline on one page of a CBZ or image folder and saves the result,
+to try settings before converting a whole library. Given a library folder,
+it selects the first discovered volume. It accepts the same
+processing and metadata options as `convert`.
+
+| Option | Meaning |
+|---|---|
+| `--page <N>` | Page number, starting from 1 (default 1) |
+| `-o, --output <FILE>` | Output image. The extension is replaced by the encoded format (`.png` or `.jpg`) |
+
+When a page produces multiple images, additional files use `FILE-2.ext`,
+`FILE-3.ext`, and so on. Every written file is printed with its resolution
+and size:
+
+```
+p3.png (1232x1920, 561.97 KiB)
+```
+
+## profiles
+
+```sh
+komaink profiles list            # id, name, resolution, color, gray levels
+komaink profiles show <ID>       # the profile and its pipeline as TOML
+```
+
+`profiles list` includes your custom profiles. `profiles show` prints a
+`[profiles.<ID>]` table that can be pasted into the configuration file and
+edited. See [Device profiles](profiles.md).
+
+## steps
+
+```sh
+komaink steps list               # every step with a one-line summary
+komaink steps show <NAME>        # parameters, defaults and descriptions
+```
+
+See [Pipeline](pipeline.md).
+
+## config
+
+```sh
+komaink config init [--path FILE] [--force]
+komaink config path
+```
+
+`config init` writes a commented example configuration to the user
+configuration file (or to `--path`); it never overwrites an existing file
+unless `--force` is given. `config path` prints the location of the user
+configuration file. See [Configuration file](configuration.md).
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Success (volumes skipped because up to date count as success) |
+| 1 | An error, or at least one volume failed |
+| 2 | Invalid command line (unknown option, missing argument, bad value) |
+
+Errors are printed on standard error; per-volume failures are labeled
+`FAILED`.
