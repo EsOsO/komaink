@@ -217,14 +217,15 @@ fn convert(
     let overall = multi.add(ProgressBar::new(plans.len() as u64));
     overall.set_style(
         ProgressStyle::with_template(
-            "{prefix:>10.bold} [{bar:30.cyan/blue}] {pos}/{len} volumes {elapsed}",
+            "{prefix:>10.bold} [{bar:30.cyan/blue}] {pos}/{len} volumes {percent}% elapsed {elapsed_precise} ETA {eta_precise}",
         )
         .unwrap()
         .progress_chars("=> "),
     );
     overall.set_prefix("Total");
+    overall.enable_steady_tick(Duration::from_millis(200));
     let page_style = ProgressStyle::with_template(
-        "{prefix:>10.bold} [{bar:30.green/white}] {pos}/{len} {wide_msg}",
+        "{prefix:>10.bold} [{bar:30.green/white}] {pos}/{len} pages {percent}% elapsed {elapsed_precise} ETA {eta_precise} {wide_msg}",
     )
     .unwrap()
     .progress_chars("=> ");
