@@ -91,6 +91,7 @@ pub enum FormatArg {
     Auto,
     Png,
     Jpeg,
+    Webp,
 }
 
 impl From<FormatArg> for ImageFormat {
@@ -99,6 +100,7 @@ impl From<FormatArg> for ImageFormat {
             FormatArg::Auto => ImageFormat::Auto,
             FormatArg::Png => ImageFormat::Png,
             FormatArg::Jpeg => ImageFormat::Jpeg,
+            FormatArg::Webp => ImageFormat::Webp,
         }
     }
 }
@@ -131,7 +133,7 @@ pub struct ProcessArgs {
     #[arg(short, long, value_enum)]
     pub direction: Option<DirectionArg>,
 
-    /// Image format inside the CBZ (auto: PNG for gray pages, JPEG for color)
+    /// Image format inside the CBZ (auto: PNG for gray, JPEG for color; WebP is lossless)
     #[arg(short, long, value_enum)]
     pub format: Option<FormatArg>,
 

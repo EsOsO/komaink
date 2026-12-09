@@ -269,6 +269,30 @@ fn image_folder_input_and_report() {
 }
 
 #[test]
+fn converts_webp_input_to_webp_output() {
+    let env = Env::new();
+    std::fs::create_dir_all(env.p("vol")).unwrap();
+    let mut input = std::io::Cursor::new(Vec::new());
+    DynamicImage::ImageRgb8(RgbImage::from_fn(32, 48, |x, y| {
+        image::Rgb([(x * 5) as u8, (y * 5) as u8, 80])
+    }))
+    .write_to(&mut input, image::ImageFormat::WebP)
+    .unwrap();
+    std::fs::write(env.p("vol/001.webp"), input.into_inner()).unwrap();
+
+    komaink(env.dir.path())
+        .args(["convert", "-p", "tablet", "--format", "webp", "-o"])
+        .arg(env.p("out"))
+        .arg(env.p("vol"))
+        .assert()
+        .success();
+
+    let output = env.p("out/vol.cbz");
+    assert_eq!(entries(&output), vec!["ComicInfo.xml", "000.webp"]);
+    assert!(image::load_from_memory(&read_entry(&output, "000.webp")).is_ok());
+}
+
+#[test]
 fn preview_writes_split_halves() {
     let env = Env::new();
     make_cbz(&env.p("in/vol.cbz"));

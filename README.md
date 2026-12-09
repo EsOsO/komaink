@@ -97,7 +97,7 @@ Options shared by `convert` and `preview`:
 |---|---|
 | `-p, --profile <ID>` | Target device (required unless `defaults.profile` is set) |
 | `-d, --direction auto\|rtl\|ltr` | Reading direction. `auto`: left-to-right if `ComicInfo.xml` has `Manga` = `No`, otherwise right-to-left |
-| `-f, --format auto\|png\|jpeg` | Image format inside the CBZ (see [Encoding](#encoding)) |
+| `-f, --format auto\|png\|jpeg\|webp` | Image format inside the CBZ (WebP output is lossless; see [Encoding](#encoding)) |
 | `--quality N` | JPEG quality 1–100 (default 85) |
 | `--width`, `--height` | Override the profile resolution |
 | `--pipeline a,b,c` | Replace the step order (steps already configured keep their parameters) |
@@ -119,7 +119,8 @@ Options shared by `convert` and `preview`:
 | `--report FILE` | Write a JSON report |
 
 `preview` only: `--page N` (1-based, default 1) and `-o FILE`. The extension
-of `FILE` is replaced by the one of the encoded format (`.png` or `.jpg`).
+of `FILE` is replaced by the one of the encoded format (`.png`, `.jpg`, or
+`.webp`).
 When the page yields multiple images, additional files use `FILE-2.ext`,
 `FILE-3.ext`, and so on. Each written file is printed with its size and
 resolution.
@@ -288,10 +289,11 @@ Tips:
 
 - `auto` (default): pages that are grayscale after the pipeline are written
   as PNG, color pages as JPEG (`--quality`, default 85).
+- `webp`: lossless WebP for every page.
 - Gray PNGs are stored with 4-bit depth when every pixel is one of the 16
   levels 0, 17, …, 255 (that is, after `quantize`/`dither` with 16, 4 or 2
   levels); otherwise 8-bit.
-- `png` / `jpeg` force one format for every page.
+- `png`, `jpeg` or `webp` force one format for every page.
 
 ## Input and output
 

@@ -60,7 +60,7 @@ Shared with `preview`.
 |---|---|
 | `-p, --profile <ID>` | Target device ([profiles](profiles.md)). Required unless `defaults.profile` is set |
 | `-d, --direction <auto\|rtl\|ltr>` | Reading direction. `auto` (default): left-to-right if `ComicInfo.xml` has `Manga` = `No`, otherwise right-to-left |
-| `-f, --format <auto\|png\|jpeg>` | Image format inside the CBZ. `auto` (default): PNG for gray pages, JPEG for color pages |
+| `-f, --format <auto\|png\|jpeg\|webp>` | Image format inside the CBZ. `auto` (default): PNG for gray pages, JPEG for color pages; WebP is lossless |
 | `--quality <1-100>` | JPEG quality (default 85) |
 | `--width <PX>`, `--height <PX>` | Override the profile screen resolution |
 | `--pipeline <a,b,c>` | Replace the step order |
@@ -117,7 +117,7 @@ processing and metadata options as `convert`.
 | Option | Meaning |
 |---|---|
 | `--page <N>` | Page number, starting from 1 (default 1) |
-| `-o, --output <FILE>` | Output image. The extension is replaced by the encoded format (`.png` or `.jpg`) |
+| `-o, --output <FILE>` | Output image. The extension is replaced by the encoded format (`.png`, `.jpg`, or `.webp`) |
 
 When a page produces multiple images, additional files use `FILE-2.ext`,
 `FILE-3.ext`, and so on. Every written file is printed with its resolution

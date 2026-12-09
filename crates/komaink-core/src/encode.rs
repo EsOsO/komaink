@@ -1,4 +1,4 @@
-//! Image encoding: PNG (with 4-bit gray when possible) or JPEG.
+//! Image encoding: PNG (with 4-bit gray when possible), JPEG or lossless WebP.
 
 use image::codecs::jpeg::JpegEncoder;
 use image::{DynamicImage, GenericImageView};
@@ -14,6 +14,7 @@ pub enum ImageFormat {
     Auto,
     Png,
     Jpeg,
+    Webp,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -53,7 +54,8 @@ pub fn encode(img: &DynamicImage, opts: &EncodeOptions) -> Result<Encoded> {
     };
     let (bytes, ext) = match format {
         ImageFormat::Jpeg => (encode_jpeg(img, opts.quality)?, "jpg"),
-        _ => (encode_png(img)?, "png"),
+        ImageFormat::Webp => (encode_webp(img)?, "webp"),
+        ImageFormat::Png | ImageFormat::Auto => (encode_png(img)?, "png"),
     };
     Ok(Encoded {
         bytes,
@@ -112,6 +114,19 @@ fn encode_png(img: &DynamicImage) -> Result<Vec<u8>> {
     Ok(buf)
 }
 
+fn encode_webp(img: &DynamicImage) -> Result<Vec<u8>> {
+    let (width, height) = img.dimensions();
+    let rgb = img.to_rgb8();
+    let mut buf = Vec::new();
+    image::codecs::webp::WebPEncoder::new_lossless(&mut buf)
+        .encode(rgb.as_raw(), width, height, image::ExtendedColorType::Rgb8)
+        .map_err(|source| Error::Image {
+            context: "WebP encoding".into(),
+            source,
+        })?;
+    Ok(buf)
+}
+
 /// Packs gray data as 4-bit when it only uses the 16 levels produced by `quantize`.
 fn gray_data(raw: &[u8], width: usize) -> (png::ColorType, png::BitDepth, Vec<u8>) {
     if !raw.iter().all(|v| v % 17 == 0) {
@@ -159,5 +174,22 @@ mod tests {
         let img = DynamicImage::ImageRgb8(image::RgbImage::new(8, 8));
         let enc = encode(&img, &EncodeOptions::default()).unwrap();
         assert_eq!(enc.ext, "jpg");
+    }
+
+    #[test]
+    fn webp_is_lossless() {
+        let img = DynamicImage::ImageRgb8(image::RgbImage::from_fn(8, 8, |x, y| {
+            image::Rgb([(x * 17) as u8, (y * 17) as u8, 42])
+        }));
+        let enc = encode(
+            &img,
+            &EncodeOptions {
+                format: ImageFormat::Webp,
+                quality: 85,
+            },
+        )
+        .unwrap();
+        assert_eq!(enc.ext, "webp");
+        assert_eq!(image::load_from_memory(&enc.bytes).unwrap(), img);
     }
 }

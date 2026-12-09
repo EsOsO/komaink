@@ -44,9 +44,9 @@ pipeline without writing output.
 
 With `--format auto`, gray pages are PNG and color pages are JPEG (quality
 85 by default). Gray PNGs whose pixels all lie on the 16-level grid are
-stored at 4-bit depth; other gray PNGs use 8-bit. Use `--format png` or
-`--format jpeg` to force a format. Resizing or format changes can make
-output larger than the input.
+stored at 4-bit depth; other gray PNGs use 8-bit. Use `--format png`,
+`--format jpeg`, or `--format webp` to force a format. WebP output is
+lossless. Resizing or format changes can make output larger than the input.
 
 ## Skipping up-to-date volumes
 

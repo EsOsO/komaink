@@ -39,7 +39,7 @@ core: convert_volume
 | `page` | `Page`, `PageContext`, reading direction |
 | `archive` | Reading CBZ/folders (natural order), source fingerprint, writing CBZ |
 | `discover` | Finding volumes in input paths |
-| `encode` | PNG (4-bit gray when possible) / JPEG |
+| `encode` | PNG (4-bit gray when possible), JPEG and lossless WebP |
 | `metadata` | ComicInfo.xml model and overrides, reading direction, naming templates (`render_name`) |
 | `metadata::filename` | Series/volume/number/year inference from file names |
 | `metadata::koreader` | KOReader sidecar (`<book>.sdr/metadata.cbz.lua`) |

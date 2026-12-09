@@ -184,7 +184,7 @@ pub const EXAMPLE_CONFIG: &str = r#"# KomaInk configuration
 [defaults]
 # Profile used when -p is not given (see `komaink profiles list`)
 # profile = "kobo-libra-colour"
-# Image format inside the CBZ: "auto" (PNG for gray, JPEG for color), "png" or "jpeg"
+# Image format inside the CBZ: "auto" (PNG for gray, JPEG for color), "png", "jpeg" or lossless "webp"
 # format = "auto"
 # quality = 85
 # Reading direction: "auto" (ComicInfo, right-to-left if unknown), "rtl" or "ltr"

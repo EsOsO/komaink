@@ -28,8 +28,9 @@ koreader = true
 naming = "{series}/{series}[ v{volume:02}][ c{number:03}]"
 ```
 
-`format` is `auto`, `png`, or `jpeg`; `quality` is 1–100. `direction`
-is `auto`, `rtl`, or `ltr`. `koreader` and `naming` apply to conversion.
+`format` is `auto`, `png`, `jpeg`, or `webp` (lossless); `quality` is 1–100
+and applies to JPEG. `direction` is `auto`, `rtl`, or `ltr`. `koreader` and
+`naming` apply to conversion.
 See [commands](commands.md) for the corresponding CLI options.
 
 ## Profiles and pipeline
