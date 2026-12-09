@@ -4,7 +4,7 @@
 [defaults]
 profile = "kobo-sage-dark"
 koreader = true
-naming = "{series}/{series} v{volume:02}"
+naming = "{series}/{series}[ v{volume:02}][ c{number:03}]"
 
 [profiles.kobo-sage-dark]
 inherits = "kobo-sage"

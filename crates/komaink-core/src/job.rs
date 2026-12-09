@@ -11,8 +11,8 @@ use crate::archive::{read_cbz_comment, write_cbz, OutputPage, VolumeSource};
 use crate::discover::DiscoveredVolume;
 use crate::encode::{encode, EncodeOptions, Encoded};
 use crate::metadata::{
-    koreader, render_name, resolve_direction, ComicInfo, DirectionChoice, MetadataOverrides,
-    PageInfo,
+    infer_from_filename, koreader, render_name, resolve_direction, ComicInfo, DirectionChoice,
+    MetadataOverrides, PageInfo,
 };
 use crate::page::{Page, PageContext, ReadingDirection};
 use crate::pipeline::{Pipeline, PipelineSpec};
@@ -87,6 +87,15 @@ fn cache_marker(fingerprint: &str) -> String {
     format!("komaink:{fingerprint}")
 }
 
+/// ComicInfo of a volume: the embedded file, completed with values guessed
+/// from the file name, then the user overrides.
+fn volume_info(xml: Option<&str>, source: &VolumeSource, opts: &ConvertOptions) -> ComicInfo {
+    let mut info = load_comic_info(xml, source);
+    infer_from_filename(&source.stem()).fill_missing(&mut info);
+    opts.metadata.apply(&mut info);
+    info
+}
+
 fn load_comic_info(xml: Option<&str>, source: &VolumeSource) -> ComicInfo {
     match xml.map(ComicInfo::parse) {
         Some(Ok(info)) => info,
@@ -108,15 +117,19 @@ pub fn plan_volume(
     opts: &ConvertOptions,
 ) -> Result<PlannedVolume> {
     let stem = vol.source.stem();
+    // A template that creates folders replaces the mirrored input structure.
+    let mut base = out_root.join(&vol.rel_dir);
     let rel_name = match &opts.naming {
         Some(template) => {
-            let mut info = load_comic_info(vol.source.read_comic_info()?.as_deref(), &vol.source);
-            opts.metadata.apply(&mut info);
+            let info = volume_info(vol.source.read_comic_info()?.as_deref(), &vol.source, opts);
+            if template.contains('/') {
+                base = out_root.to_path_buf();
+            }
             render_name(template, &info, &stem)
         }
         None => PathBuf::from(&stem),
     };
-    let mut output = out_root.join(&vol.rel_dir).join(rel_name);
+    let mut output = base.join(rel_name);
     let file_name = format!(
         "{}.cbz",
         output
@@ -143,6 +156,23 @@ pub fn plan_volume(
         fingerprint,
         up_to_date,
     })
+}
+
+/// Output paths shared by more than one planned volume (e.g. a naming template
+/// that lacks `{number}` for chapter files), with the colliding inputs.
+pub fn output_collisions(plans: &[PlannedVolume]) -> Vec<(PathBuf, Vec<PathBuf>)> {
+    let mut by_output: std::collections::BTreeMap<&Path, Vec<PathBuf>> = Default::default();
+    for p in plans {
+        by_output
+            .entry(&p.output)
+            .or_default()
+            .push(p.source.path.clone());
+    }
+    by_output
+        .into_iter()
+        .filter(|(_, inputs)| inputs.len() > 1)
+        .map(|(out, inputs)| (out.to_path_buf(), inputs))
+        .collect()
 }
 
 struct ProcessedPage {
@@ -225,8 +255,7 @@ fn run_conversion(
         pages: loaded.pages.len(),
     });
 
-    let mut info = load_comic_info(loaded.comic_info.as_deref(), &plan.source);
-    opts.metadata.apply(&mut info);
+    let mut info = volume_info(loaded.comic_info.as_deref(), &plan.source, opts);
     let direction = resolve_direction(opts.direction, &info);
     report.direction = Some(direction);
     let pipeline = Pipeline::build(&opts.pipeline)?;
@@ -319,8 +348,7 @@ pub fn preview_page(
     }
     let loaded = source.load()?;
     let raw = &loaded.pages[page_number - 1];
-    let mut info = load_comic_info(loaded.comic_info.as_deref(), source);
-    opts.metadata.apply(&mut info);
+    let info = volume_info(loaded.comic_info.as_deref(), source, opts);
     let ctx = PageContext {
         profile: &opts.profile,
         direction: resolve_direction(opts.direction, &info),

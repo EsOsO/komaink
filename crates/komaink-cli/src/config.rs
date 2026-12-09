@@ -193,7 +193,7 @@ pub const EXAMPLE_CONFIG: &str = r#"# KomaInk configuration
 # koreader = true
 # Output name template. Placeholders: {stem} {series} {title} {volume} {number}
 # {writer} {publisher} {year}; ":02" zero-pads numbers; "/" creates folders.
-# naming = "{series}/{series} v{volume:02}"
+# naming = "{series}/{series}[ v{volume:02}][ c{number:03}]"
 
 # Custom profiles: inherit from a built-in one and change what you need.
 # [profiles.my-kobo]

@@ -12,7 +12,7 @@ use indicatif::{HumanBytes, MultiProgress, ProgressBar, ProgressDrawTarget, Prog
 use komaink_core::archive::VolumeSource;
 use komaink_core::discover::{discover, DiscoveredVolume};
 use komaink_core::job::{
-    convert_volume, plan_volume, preview_page, Event, VolumeReport, VolumeStatus,
+    convert_volume, output_collisions, plan_volume, preview_page, Event, VolumeReport, VolumeStatus,
 };
 use komaink_core::steps::{step_info, step_infos};
 use serde::Serialize;
@@ -195,6 +195,25 @@ fn convert(
         .iter()
         .map(|v| plan_volume(v, &args.output, &opts))
         .collect::<komaink_core::Result<Vec<_>>>()?;
+    let collisions = output_collisions(&plans);
+    if !collisions.is_empty() {
+        let mut msg = String::from("several volumes would be written to the same file:");
+        for (out, inputs) in collisions.iter().take(5) {
+            msg.push_str(&format!(
+                "\n  {} <- {} volumes",
+                out.display(),
+                inputs.len()
+            ));
+            for i in inputs.iter().take(3) {
+                msg.push_str(&format!("\n      {}", i.display()));
+            }
+        }
+        if collisions.len() > 5 {
+            msg.push_str(&format!("\n  ... and {} more", collisions.len() - 5));
+        }
+        msg.push_str("\nhint: add {number} or {stem} to --naming");
+        bail!(msg);
+    }
 
     if args.dry_run {
         println!(

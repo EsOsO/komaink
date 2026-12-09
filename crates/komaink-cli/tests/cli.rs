@@ -184,6 +184,18 @@ fn folder_structure_is_mirrored_and_naming_template_applies() {
         .success();
     assert!(env.p("out/Series/Test Series v009.cbz").is_file());
     assert!(env.p("out/Other/Test Series v009.cbz").is_file());
+
+    // A template with folders replaces the mirrored structure, so both volumes
+    // collide: nothing must be written.
+    komaink(env.dir.path())
+        .args(["convert", "-p", "tablet", "--volume", "9"])
+        .args(["--naming", "{series}/{series}[ v{volume:02}]", "-o"])
+        .arg(env.p("out2"))
+        .arg(env.p("lib"))
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("same file"));
+    assert!(!env.p("out2").exists());
 }
 
 #[test]

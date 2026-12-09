@@ -208,7 +208,7 @@ pub struct ConvertArgs {
     #[command(flatten)]
     pub process: ProcessArgs,
 
-    /// Output name template, e.g. "{series}/{series} v{volume:02}"
+    /// Output name template, e.g. "{series}/{series}[ v{volume:02}][ c{number:03}]"
     #[arg(long, value_name = "TEMPLATE")]
     pub naming: Option<String>,
 

@@ -38,10 +38,16 @@ fn lua_string(s: &str) -> String {
 
 pub fn render_sidecar(info: &ComicInfo, direction: ReadingDirection, pages: usize) -> String {
     let mut props = Vec::new();
-    let title = match (info.get("Series"), info.get("Volume"), info.get("Title")) {
-        (_, _, Some(t)) => Some(t.to_string()),
-        (Some(s), Some(v), None) => Some(format!("{s} v{v}")),
-        (Some(s), None, None) => Some(s.to_string()),
+    let title = match (
+        info.get("Series"),
+        info.get("Volume"),
+        info.get("Number"),
+        info.get("Title"),
+    ) {
+        (_, _, _, Some(t)) => Some(t.to_string()),
+        (Some(s), Some(v), _, None) => Some(format!("{s} v{v}")),
+        (Some(s), None, Some(n), None) => Some(format!("{s} #{n}")),
+        (Some(s), None, None, None) => Some(s.to_string()),
         _ => None,
     };
     if let Some(t) = title {

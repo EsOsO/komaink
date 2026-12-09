@@ -1,9 +1,11 @@
 //! ComicInfo.xml handling, CLI metadata overrides, output naming and KOReader sidecars.
 
 mod comicinfo;
+mod filename;
 pub mod koreader;
 
 pub use comicinfo::{ComicInfo, PageInfo};
+pub use filename::{infer_from_filename, FilenameMeta};
 
 use serde::{Deserialize, Serialize};
 
@@ -87,14 +89,50 @@ fn sanitize_component(s: &str) -> String {
     cleaned.to_string()
 }
 
-/// Renders an output name template such as `{series}/{series} v{volume:02}`.
+/// Renders an output name template such as `{series}/{series}[ v{volume:02}][ c{number:03}]`.
 ///
 /// Placeholders: `stem`, `series`, `title`, `volume`, `number`, `writer`,
-/// `publisher`, `year`. A `:0N` suffix zero-pads numbers. `/` creates
+/// `publisher`, `year`. A `:0N` suffix zero-pads numbers. Text in `[...]` is
+/// kept only when all placeholders inside it have a value. `/` creates
 /// sub-folders (handy to group volumes by series for KOReader).
 /// Returns the relative path without extension.
 pub fn render_name(template: &str, info: &ComicInfo, stem: &str) -> std::path::PathBuf {
     let mut out = String::new();
+    let mut rest = template;
+    while let Some(open) = rest.find('[') {
+        out.push_str(&render_segment(&rest[..open], info, stem).0);
+        let after = &rest[open + 1..];
+        match after.find(']') {
+            Some(close) => {
+                let (text, complete) = render_segment(&after[..close], info, stem);
+                if complete {
+                    out.push_str(&text);
+                }
+                rest = &after[close + 1..];
+            }
+            None => {
+                out.push('[');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(&render_segment(rest, info, stem).0);
+    let path: std::path::PathBuf = out
+        .split('/')
+        .map(sanitize_component)
+        .filter(|c| !c.is_empty())
+        .collect();
+    if path.as_os_str().is_empty() {
+        std::path::PathBuf::from(sanitize_component(stem))
+    } else {
+        path
+    }
+}
+
+/// Renders placeholders; the flag is false when any placeholder was empty.
+fn render_segment(template: &str, info: &ComicInfo, stem: &str) -> (String, bool) {
+    let mut out = String::new();
+    let mut complete = true;
     let mut chars = template.chars().peekable();
     while let Some(c) = chars.next() {
         if c != '{' {
@@ -133,21 +171,27 @@ pub fn render_name(template: &str, info: &ComicInfo, stem: &str) -> std::path::P
             }
         };
         let value = value.unwrap_or_default();
-        let width: usize = spec.trim_start_matches('0').parse().unwrap_or(0);
-        match value.parse::<u64>() {
-            Ok(n) if width > 0 => out.push_str(&format!("{n:0width$}")),
-            _ => out.push_str(&value),
+        if value.trim().is_empty() {
+            complete = false;
         }
+        let width: usize = spec.trim_start_matches('0').parse().unwrap_or(0);
+        out.push_str(&pad_number(&value, width));
     }
-    let path: std::path::PathBuf = out
-        .split('/')
-        .map(sanitize_component)
-        .filter(|c| !c.is_empty())
-        .collect();
-    if path.as_os_str().is_empty() {
-        std::path::PathBuf::from(sanitize_component(stem))
-    } else {
-        path
+    (out, complete)
+}
+
+/// Zero-pads the integer part of `7` or `7.5` to `width` digits.
+fn pad_number(value: &str, width: usize) -> String {
+    let (int, frac) = value.split_once('.').unwrap_or((value, ""));
+    match int.parse::<u64>() {
+        Ok(n) if width > 0 && frac.chars().all(|c| c.is_ascii_digit()) => {
+            if frac.is_empty() {
+                format!("{n:0width$}")
+            } else {
+                format!("{n:0width$}.{frac}")
+            }
+        }
+        _ => value.to_string(),
     }
 }
 
@@ -172,6 +216,15 @@ mod tests {
         assert_eq!(
             render_name("../{stem}", &info, "a"),
             std::path::PathBuf::from("a")
+        );
+        assert_eq!(
+            render_name("{series}[ v{volume:02}][ c{number:03}]", &info, "x"),
+            std::path::PathBuf::from("One_ Piece v03")
+        );
+        info.set("Number", "43.5");
+        assert_eq!(
+            render_name("[v{volume:02} ]c{number:03}", &info, "x"),
+            std::path::PathBuf::from("v03 c043.5")
         );
     }
 

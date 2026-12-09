@@ -54,7 +54,7 @@ komaink convert "Berserk v01.cbz" -o out -p kindle-paperwhite-5
 
 # Convert a whole library, grouping output by series and adding KOReader settings
 komaink convert ~/manga -o /media/KOBOeReader/manga -p kobo-sage \
-  --koreader --naming "{series}/{series} v{volume:02}"
+  --koreader --naming "{series}/{series}[ v{volume:02}][ c{number:03}]"
 
 # Try settings on a single page before converting everything
 komaink preview "Berserk v01.cbz" --page 12 -o /tmp/p12.png -p kobo-sage \
@@ -87,7 +87,7 @@ Main `convert` / `preview` options:
 | `--set name.key=value` | Change one parameter |
 | `--no-step name` | Disable a step |
 | `--series --title --volume --number --writer --penciller --publisher --year --language --genre --summary` | ComicInfo overrides |
-| `--naming <TEMPLATE>` | Output name, e.g. `{series}/{series} v{volume:02}` |
+| `--naming <TEMPLATE>` | Output name, e.g. `{series}/{series}[ v{volume:02}][ c{number:03}]` |
 | `--koreader` / `--no-koreader` | Write KOReader sidecar |
 | `--force`, `-n/--dry-run`, `-j/--jobs N`, `--report FILE` | Run control |
 
@@ -188,11 +188,30 @@ Use `--no-user-config` to ignore the user file.
 - An existing `ComicInfo.xml` is preserved (including unknown fields); KomaInk
   regenerates `<Pages>` and sets `PageCount` and `Manga` (`YesAndRightToLeft`
   for right-to-left volumes). `--series`, `--volume`, … override fields.
+- Missing `Series`, `Volume`, `Number` and `Year` are guessed from the file
+  name (e.g. `Chainsaw Man v01 (2020) (Digital)`, `Tower Dungeon c011 (2024)`,
+  `Dandadan 220`). Values in `ComicInfo.xml` and CLI overrides take precedence.
 - `--koreader` writes `<book>.sdr/metadata.cbz.lua` next to the CBZ with the
   title/series/authors, `inverse_reading_order` for right-to-left volumes and
   full-page zoom. Copy the `.sdr` folder along with the book.
-- `--naming "{series}/{series} v{volume:02}"` produces one folder per series
-  with zero-padded volume numbers, so KOReader's file browser sorts correctly.
+
+### Naming templates
+
+`--naming` sets the output path (without `.cbz`). Placeholders: `{stem}`
+(input name), `{series}`, `{title}`, `{volume}`, `{number}`, `{writer}`,
+`{publisher}`, `{year}`; `{volume:02}` zero-pads numbers. Text inside `[...]`
+is dropped when one of its placeholders is empty, so one template works for
+both volumes and chapters:
+
+```
+--naming "{series}/{series}[ v{volume:02}][ c{number:03}]"
+#  Chainsaw Man v01 (2020) (Digital) (1r0n).cbz -> Chainsaw Man/Chainsaw Man v01.cbz
+#  Chainsaw Man 176 (2024) (Digital) (1r0n).cbz -> Chainsaw Man/Chainsaw Man c176.cbz
+```
+
+A template containing `/` builds its own folder tree under the output folder
+instead of mirroring the input folders. If two volumes would be written to the
+same file, KomaInk stops before converting anything and lists them.
 
 ## Caching
 
