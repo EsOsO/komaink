@@ -129,34 +129,42 @@ A profile describes the target screen:
 | `color` | `grayscale` in `auto` mode (black-and-white devices get gray pages) |
 | `gray_levels` | `quantize` (2–256); the default pipeline adds `quantize` only when < 256 |
 | `gamma` | `levels` (default gamma; > 1 darkens midtones, which suits e-ink) |
-| `dpi` | Informational only (shown by `profiles list`); no step uses it |
 | `pipeline` | Optional pipeline that replaces the derived default |
+
+Profiles have no DPI field on purpose: readers (KOReader included) scale
+each page to fit the screen in pixels, so only the pixel resolution
+matters. Pages sized to the native resolution are displayed 1:1 whatever
+the panel density.
 
 Built-in profiles (`komaink profiles list`):
 
-| ID | Device | Resolution | DPI | Color | Levels | Gamma |
-|---|---|---|---|---|---|---|
-| `kobo-clara-bw` | Kobo Clara BW | 1072×1448 | 300 | no | 16 | 1.8 |
-| `kobo-clara-colour` | Kobo Clara Colour | 1072×1448 | 300 | yes | 16 | 1.8 |
-| `kobo-libra-colour` | Kobo Libra Colour | 1264×1680 | 300 | yes | 16 | 1.8 |
-| `kobo-sage` | Kobo Sage | 1440×1920 | 300 | no | 16 | 1.8 |
-| `kobo-elipsa-2e` | Kobo Elipsa 2E | 1404×1872 | 227 | no | 16 | 1.8 |
-| `kindle-paperwhite-5` | Kindle Paperwhite 5 (11th gen) | 1236×1648 | 300 | no | 16 | 1.8 |
-| `kindle-scribe` | Kindle Scribe | 1860×2480 | 300 | no | 16 | 1.8 |
-| `kindle-colorsoft` | Kindle Colorsoft | 1264×1680 | 300 | yes | 16 | 1.8 |
-| `pocketbook-inkpad-color-3` | PocketBook InkPad Color 3 | 1404×1872 | 300 | yes | 16 | 1.8 |
-| `boox-palma` | Boox Palma | 824×1648 | 300 | no | 16 | 1.8 |
-| `boox-page` | Boox Page | 1264×1680 | 300 | no | 16 | 1.8 |
-| `boox-note-air-3c` | Boox Note Air 3 C | 1404×1872 | 300 | yes | 16 | 1.8 |
-| `boox-tab-ultra-c-pro` | Boox Tab Ultra C Pro | 1860×2480 | 300 | yes | 16 | 1.8 |
-| `remarkable-2` | reMarkable 2 | 1404×1872 | 226 | no | 16 | 1.8 |
-| `remarkable-paper-pro` | reMarkable Paper Pro | 1620×2160 | 229 | yes | 16 | 1.8 |
-| `tablet` | Generic tablet (iPad / Android) | 1536×2048 | 264 | yes | 256 | 1.0 |
+| ID | Device | Resolution | Color | Levels | Gamma |
+|---|---|---|---|---|---|
+| `kobo-clara-bw` | Kobo Clara BW | 1072×1448 | no | 16 | 1.8 |
+| `kobo-clara-colour` | Kobo Clara Colour | 1072×1448 | yes | 16 | 1.8 |
+| `kobo-libra-colour` | Kobo Libra Colour | 1264×1680 | yes | 16 | 1.8 |
+| `kobo-sage` | Kobo Sage | 1440×1920 | no | 16 | 1.8 |
+| `kobo-elipsa-2e` | Kobo Elipsa 2E | 1404×1872 | no | 16 | 1.8 |
+| `kindle-paperwhite-5` | Kindle Paperwhite 5 (11th gen) | 1236×1648 | no | 16 | 1.8 |
+| `kindle-paperwhite-6` | Kindle Paperwhite 6 (12th gen) | 1272×1696 | no | 16 | 1.8 |
+| `kindle-scribe` | Kindle Scribe (1st/2nd gen) | 1860×2480 | no | 16 | 1.8 |
+| `kindle-scribe-3` | Kindle Scribe (3rd gen) | 1986×2648 | no | 16 | 1.8 |
+| `kindle-scribe-colorsoft` | Kindle Scribe Colorsoft | 1986×2648 | yes | 16 | 1.8 |
+| `kindle-colorsoft` | Kindle Colorsoft | 1272×1696 | yes | 16 | 1.8 |
+| `pocketbook-inkpad-color-3` | PocketBook InkPad Color 3 | 1404×1872 | yes | 16 | 1.8 |
+| `boox-palma` | Boox Palma | 824×1648 | no | 16 | 1.8 |
+| `boox-page` | Boox Page | 1264×1680 | no | 16 | 1.8 |
+| `boox-note-air-3c` | Boox Note Air 3 C | 1404×1872 | yes | 16 | 1.8 |
+| `boox-tab-ultra-c-pro` | Boox Tab Ultra C Pro | 1860×2480 | yes | 16 | 1.8 |
+| `remarkable-2` | reMarkable 2 | 1404×1872 | no | 16 | 1.8 |
+| `remarkable-paper-pro` | reMarkable Paper Pro | 1620×2160 | yes | 16 | 1.8 |
+| `remarkable-paper-pro-move` | reMarkable Paper Pro Move | 954×1696 | yes | 16 | 1.8 |
+| `tablet` | Generic tablet (iPad / Android) | 1536×2048 | yes | 256 | 1.0 |
 
-Resolutions are the panels' nominal values; if your device differs, use
-`--width`/`--height` or a custom profile. Color e-ink panels (Kaleido)
-show color at a lower density than gray; the profiles use the gray
-resolution.
+Resolutions are the panels' native portrait values; if your device
+differs, use `--width`/`--height` or a custom profile. Color e-ink panels
+(Kaleido 3, Gallery 3) render color at a lower density than gray; the
+profiles use the full (gray) resolution.
 
 Custom profiles go in the configuration file (see below):
 
@@ -169,8 +177,8 @@ gamma = 2.0
 gray_levels = 8
 
 [profiles.my-device]           # from scratch: width and height are required,
-width = 1200                   # the rest defaults to name = id, dpi = 300,
-height = 1600                  # color = false, gray_levels = 16, gamma = 1.8
+width = 1200                   # the rest defaults to name = id, color = false,
+height = 1600                  # gray_levels = 16, gamma = 1.8
 
 [[profiles.my-device.pipeline.step]]   # optional profile pipeline
 name = "resize"

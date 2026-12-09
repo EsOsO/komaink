@@ -59,16 +59,15 @@ fn run(cli: Cli) -> Result<ExitCode> {
             match cmd {
                 ProfilesCmd::List => {
                     println!(
-                        "{:<28} {:<34} {:>11} {:>5} {:<6} {:>6}",
-                        "ID", "NAME", "RESOLUTION", "DPI", "COLOR", "LEVELS"
+                        "{:<28} {:<34} {:>11} {:<6} {:>6}",
+                        "ID", "NAME", "RESOLUTION", "COLOR", "LEVELS"
                     );
                     for p in registry.iter() {
                         println!(
-                            "{:<28} {:<34} {:>11} {:>5} {:<6} {:>6}",
+                            "{:<28} {:<34} {:>11} {:<6} {:>6}",
                             p.id,
                             p.name,
                             format!("{}x{}", p.width, p.height),
-                            p.dpi,
                             if p.color { "yes" } else { "no" },
                             p.gray_levels
                         );
@@ -324,7 +323,6 @@ fn profile_toml(p: &komaink_core::profile::Profile) -> Result<String> {
     t.insert("name".into(), p.name.clone().into());
     t.insert("width".into(), i64::from(p.width).into());
     t.insert("height".into(), i64::from(p.height).into());
-    t.insert("dpi".into(), i64::from(p.dpi).into());
     t.insert("color".into(), p.color.into());
     t.insert("gray_levels".into(), i64::from(p.gray_levels).into());
     // Via the shortest decimal form so 1.8f32 prints as 1.8, not 1.7999999523162842.

@@ -16,8 +16,6 @@ pub struct Profile {
     pub width: u32,
     /// Native screen height in pixels (portrait orientation).
     pub height: u32,
-    /// Native pixel density (grayscale layer for color e-ink).
-    pub dpi: u32,
     /// Whether the screen can display color.
     pub color: bool,
     /// Number of gray levels the panel can display (16 for most e-ink, 256 for LCD/OLED).
@@ -67,7 +65,6 @@ pub struct ProfileDef {
     pub name: Option<String>,
     pub width: Option<u32>,
     pub height: Option<u32>,
-    pub dpi: Option<u32>,
     pub color: Option<bool>,
     pub gray_levels: Option<u16>,
     pub gamma: Option<f32>,
@@ -85,9 +82,6 @@ impl ProfileDef {
         if let Some(v) = self.height {
             base.height = v;
         }
-        if let Some(v) = self.dpi {
-            base.dpi = v;
-        }
         if let Some(v) = self.color {
             base.color = v;
         }
@@ -103,197 +97,118 @@ impl ProfileDef {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn builtin(
-    id: &str,
-    name: &str,
-    width: u32,
-    height: u32,
-    dpi: u32,
-    color: bool,
-    gray_levels: u16,
-    gamma: f32,
-) -> Profile {
+fn builtin(id: &str, name: &str, width: u32, height: u32, color: bool) -> Profile {
     Profile {
         id: id.into(),
         name: name.into(),
         width,
         height,
-        dpi,
         color,
-        gray_levels,
-        gamma,
+        gray_levels: EINK_GRAY_LEVELS,
+        gamma: EINK_GAMMA,
         pipeline: None,
     }
 }
 
+/// E-ink panels (Carta, Kaleido, Gallery) drive 16 gray levels.
+const EINK_GRAY_LEVELS: u16 = 16;
 const EINK_GAMMA: f32 = 1.8;
 
+/// Built-in e-ink devices: id, name, native portrait resolution, color.
+const EINK_DEVICES: &[(&str, &str, u32, u32, bool)] = &[
+    ("kobo-clara-bw", "Kobo Clara BW", 1072, 1448, false),
+    ("kobo-clara-colour", "Kobo Clara Colour", 1072, 1448, true),
+    ("kobo-libra-colour", "Kobo Libra Colour", 1264, 1680, true),
+    ("kobo-sage", "Kobo Sage", 1440, 1920, false),
+    ("kobo-elipsa-2e", "Kobo Elipsa 2E", 1404, 1872, false),
+    (
+        "kindle-paperwhite-5",
+        "Kindle Paperwhite 5 (11th gen)",
+        1236,
+        1648,
+        false,
+    ),
+    (
+        "kindle-paperwhite-6",
+        "Kindle Paperwhite 6 (12th gen)",
+        1272,
+        1696,
+        false,
+    ),
+    (
+        "kindle-scribe",
+        "Kindle Scribe (1st/2nd gen)",
+        1860,
+        2480,
+        false,
+    ),
+    (
+        "kindle-scribe-3",
+        "Kindle Scribe (3rd gen)",
+        1986,
+        2648,
+        false,
+    ),
+    (
+        "kindle-scribe-colorsoft",
+        "Kindle Scribe Colorsoft",
+        1986,
+        2648,
+        true,
+    ),
+    ("kindle-colorsoft", "Kindle Colorsoft", 1272, 1696, true),
+    (
+        "pocketbook-inkpad-color-3",
+        "PocketBook InkPad Color 3",
+        1404,
+        1872,
+        true,
+    ),
+    ("boox-palma", "Boox Palma", 824, 1648, false),
+    ("boox-page", "Boox Page", 1264, 1680, false),
+    ("boox-note-air-3c", "Boox Note Air 3 C", 1404, 1872, true),
+    (
+        "boox-tab-ultra-c-pro",
+        "Boox Tab Ultra C Pro",
+        1860,
+        2480,
+        true,
+    ),
+    ("remarkable-2", "reMarkable 2", 1404, 1872, false),
+    (
+        "remarkable-paper-pro",
+        "reMarkable Paper Pro",
+        1620,
+        2160,
+        true,
+    ),
+    (
+        "remarkable-paper-pro-move",
+        "reMarkable Paper Pro Move",
+        954,
+        1696,
+        true,
+    ),
+];
+
 fn builtin_profiles() -> Vec<Profile> {
-    vec![
-        builtin(
-            "kobo-clara-bw",
-            "Kobo Clara BW",
-            1072,
-            1448,
-            300,
-            false,
-            16,
-            EINK_GAMMA,
-        ),
-        builtin(
-            "kobo-clara-colour",
-            "Kobo Clara Colour",
-            1072,
-            1448,
-            300,
-            true,
-            16,
-            EINK_GAMMA,
-        ),
-        builtin(
-            "kobo-libra-colour",
-            "Kobo Libra Colour",
-            1264,
-            1680,
-            300,
-            true,
-            16,
-            EINK_GAMMA,
-        ),
-        builtin(
-            "kobo-sage",
-            "Kobo Sage",
-            1440,
-            1920,
-            300,
-            false,
-            16,
-            EINK_GAMMA,
-        ),
-        builtin(
-            "kobo-elipsa-2e",
-            "Kobo Elipsa 2E",
-            1404,
-            1872,
-            227,
-            false,
-            16,
-            EINK_GAMMA,
-        ),
-        builtin(
-            "kindle-paperwhite-5",
-            "Kindle Paperwhite 5 (11th gen)",
-            1236,
-            1648,
-            300,
-            false,
-            16,
-            EINK_GAMMA,
-        ),
-        builtin(
-            "kindle-scribe",
-            "Kindle Scribe",
-            1860,
-            2480,
-            300,
-            false,
-            16,
-            EINK_GAMMA,
-        ),
-        builtin(
-            "kindle-colorsoft",
-            "Kindle Colorsoft",
-            1264,
-            1680,
-            300,
-            true,
-            16,
-            EINK_GAMMA,
-        ),
-        builtin(
-            "pocketbook-inkpad-color-3",
-            "PocketBook InkPad Color 3",
-            1404,
-            1872,
-            300,
-            true,
-            16,
-            EINK_GAMMA,
-        ),
-        builtin(
-            "boox-palma",
-            "Boox Palma",
-            824,
-            1648,
-            300,
-            false,
-            16,
-            EINK_GAMMA,
-        ),
-        builtin(
-            "boox-page",
-            "Boox Page",
-            1264,
-            1680,
-            300,
-            false,
-            16,
-            EINK_GAMMA,
-        ),
-        builtin(
-            "boox-note-air-3c",
-            "Boox Note Air 3 C",
-            1404,
-            1872,
-            300,
-            true,
-            16,
-            EINK_GAMMA,
-        ),
-        builtin(
-            "boox-tab-ultra-c-pro",
-            "Boox Tab Ultra C Pro",
-            1860,
-            2480,
-            300,
-            true,
-            16,
-            EINK_GAMMA,
-        ),
-        builtin(
-            "remarkable-2",
-            "reMarkable 2",
-            1404,
-            1872,
-            226,
-            false,
-            16,
-            EINK_GAMMA,
-        ),
-        builtin(
-            "remarkable-paper-pro",
-            "reMarkable Paper Pro",
-            1620,
-            2160,
-            229,
-            true,
-            16,
-            EINK_GAMMA,
-        ),
-        builtin(
+    let mut profiles: Vec<Profile> = EINK_DEVICES
+        .iter()
+        .map(|&(id, name, w, h, color)| builtin(id, name, w, h, color))
+        .collect();
+    profiles.push(Profile {
+        gray_levels: 256,
+        gamma: 1.0,
+        ..builtin(
             "tablet",
             "Generic tablet (iPad / Android)",
             1536,
             2048,
-            264,
             true,
-            256,
-            1.0,
-        ),
-    ]
+        )
+    });
+    profiles
 }
-
 /// Collection of available profiles (built-in plus user defined).
 #[derive(Clone, Debug)]
 pub struct ProfileRegistry {
@@ -366,7 +281,7 @@ impl ProfileRegistry {
                             missing.join(", ")
                         )));
                     }
-                    builtin(id, id, 0, 0, 300, false, 16, EINK_GAMMA)
+                    builtin(id, id, 0, 0, false)
                 }
             },
         };
@@ -434,7 +349,7 @@ mod tests {
             r#"
             [b]
             inherits = "a"
-            dpi = 100
+            height = 1500
             [a]
             inherits = "tablet"
             width = 1000
@@ -444,7 +359,7 @@ mod tests {
         ))
         .unwrap();
         let b = reg.get("b").unwrap();
-        assert_eq!((b.width, b.dpi, b.gray_levels), (1000, 100, 256));
+        assert_eq!((b.width, b.height, b.gray_levels), (1000, 1500, 256));
         assert_eq!(reg.get("kobo-sage").unwrap().gray_levels, 8);
     }
 

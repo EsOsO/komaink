@@ -204,12 +204,11 @@ pub const EXAMPLE_CONFIG: &str = r#"# KomaInk configuration
 # gamma = 2.0
 #
 # Or define a device from scratch (only width and height are required; the
-# others default to: name: the id, dpi: 300, color: false, gray_levels: 16, gamma: 1.8):
+# others default to: name: the id, color: false, gray_levels: 16, gamma: 1.8):
 # [profiles.my-device]
 # name = "My device"
 # width = 1200
 # height = 1600
-# dpi = 300
 # color = false
 # gray_levels = 16
 # gamma = 1.8
