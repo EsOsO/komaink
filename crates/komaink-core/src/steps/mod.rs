@@ -8,6 +8,7 @@ mod quantize;
 mod resize;
 mod sharpen;
 mod split;
+mod upscale_ai;
 
 use image::DynamicImage;
 
@@ -57,6 +58,10 @@ static REGISTRY: &[StepEntry] = &[
     StepEntry {
         info: denoise::INFO,
         build: denoise::build,
+    },
+    StepEntry {
+        info: upscale_ai::INFO,
+        build: upscale_ai::build,
     },
     StepEntry {
         info: grayscale::INFO,

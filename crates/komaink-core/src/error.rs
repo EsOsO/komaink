@@ -34,6 +34,8 @@ pub enum Error {
     StepParam { step: String, message: String },
     #[error("pipeline error: {0}")]
     Pipeline(String),
+    #[error("AI upscaling model '{model}': {message}")]
+    Upscale { model: String, message: String },
     #[error("{0}")]
     Input(String),
 }

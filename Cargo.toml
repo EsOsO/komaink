@@ -25,6 +25,9 @@ walkdir = "2"
 natord = "1"
 blake3 = "1"
 directories = "5"
+sha2 = "0.10"
+tract-onnx = "0.21.20"
+ureq = { version = "2.12", default-features = false, features = ["tls", "proxy-from-env"] }
 clap = { version = "4", features = ["derive", "wrap_help"] }
 indicatif = "0.17"
 tracing = "0.1"

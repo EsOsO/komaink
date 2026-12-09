@@ -56,12 +56,13 @@ core: convert_volume
 3. It is now usable from TOML (`[[pipeline.step]] name = "<name>"`), from
    `--step`, and listed by `komaink steps list` / `steps show`.
 
-## Phase 2: AI upscaling
+## AI upscaling
 
-Planned as an additional step (e.g. `upscale-ai`) implementing the same
-`Step` trait, either by invoking an external binary such as
-`realesrgan-ncnn-vulkan` on a temporary file or through an optional ONNX
-runtime behind a cargo feature. Because steps return `Vec<Page>` and receive
-the device profile through `PageContext`, no change to the engine is needed:
-the step can upscale only pages smaller than the target resolution and leave
-the final fit to `resize`.
+`upscale-ai` implements the existing `Step` boundary. It loads a pinned ONNX
+model lazily on the first page that needs enlargement, downloads and verifies
+missing model files into the user cache, then performs tiled CPU inference
+with `tract-onnx`. The step uses `PageContext` to leave pages that already
+meet the profile resolution untouched; the following `resize` step still
+controls final output dimensions. No terminal or CLI dependencies enter core.
+See the [AI upscaling guide](ai-upscaling.md) for available models and cache
+behavior.

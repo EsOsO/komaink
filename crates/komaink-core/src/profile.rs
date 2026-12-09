@@ -50,6 +50,7 @@ pub fn default_pipeline(profile: &Profile) -> PipelineSpec {
         StepSpec::new("split"),
         StepSpec::new("autocrop"),
         StepSpec::new("denoise").disabled(),
+        StepSpec::new("upscale-ai").disabled(),
         StepSpec::new("grayscale"),
         levels,
         StepSpec::new("resize"),
