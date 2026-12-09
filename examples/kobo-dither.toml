@@ -1,0 +1,45 @@
+# Example: high-quality pipeline for a black & white Kobo with dithering.
+# Usage: komaink --config examples/kobo-dither.toml convert vol.cbz -o out
+
+[defaults]
+profile = "kobo-sage-dark"
+koreader = true
+naming = "{series}/{series} v{volume:02}"
+
+[profiles.kobo-sage-dark]
+inherits = "kobo-sage"
+name = "Kobo Sage (darker)"
+gamma = 2.0
+
+[[pipeline.step]]
+name = "split"
+mode = "split"
+
+[[pipeline.step]]
+name = "autocrop"
+padding = 2
+
+[[pipeline.step]]
+name = "denoise"
+radius = 1
+
+[[pipeline.step]]
+name = "grayscale"
+mode = "always"
+
+[[pipeline.step]]
+name = "levels"
+black_clip = 1.0
+
+[[pipeline.step]]
+name = "resize"
+filter = "lanczos3"
+
+[[pipeline.step]]
+name = "sharpen"
+sigma = 0.8
+amount = 0.8
+
+[[pipeline.step]]
+name = "dither"
+dither = "floyd-steinberg"

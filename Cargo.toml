@@ -1,0 +1,42 @@
+[workspace]
+resolver = "2"
+members = ["crates/komaink-core", "crates/komaink-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["KomaInk contributors"]
+repository = "https://github.com/komaink/komaink"
+rust-version = "1.80"
+
+[workspace.dependencies]
+komaink-core = { path = "crates/komaink-core" }
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+quick-xml = { version = "0.37", features = ["serialize"] }
+rayon = "1"
+walkdir = "2"
+natord = "1"
+blake3 = "1"
+directories = "5"
+clap = { version = "4", features = ["derive", "wrap_help"] }
+indicatif = "0.17"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tempfile = "3"
+assert_cmd = "2"
+predicates = "3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[profile.dev.package."*"]
+opt-level = 2

@@ -1,0 +1,359 @@
+use std::fs::File;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+
+use assert_cmd::Command;
+use image::{DynamicImage, GrayImage, Luma, RgbImage};
+use predicates::prelude::*;
+use zip::write::SimpleFileOptions;
+
+fn page(w: u32, h: u32) -> Vec<u8> {
+    let mut img = GrayImage::from_pixel(w, h, Luma([255]));
+    for y in h / 10..h - h / 10 {
+        for x in w / 10..w - w / 10 {
+            img.put_pixel(x, y, Luma([((x * 7 + y * 3) % 200) as u8]));
+        }
+    }
+    let mut buf = std::io::Cursor::new(Vec::new());
+    DynamicImage::ImageLuma8(img)
+        .write_to(&mut buf, image::ImageFormat::Png)
+        .unwrap();
+    buf.into_inner()
+}
+
+fn color_page() -> Vec<u8> {
+    let img = RgbImage::from_fn(300, 400, |x, y| {
+        image::Rgb([(x % 255) as u8, (y % 255) as u8, 80])
+    });
+    let mut buf = std::io::Cursor::new(Vec::new());
+    DynamicImage::ImageRgb8(img)
+        .write_to(&mut buf, image::ImageFormat::Jpeg)
+        .unwrap();
+    buf.into_inner()
+}
+
+/// Volume with 3 portrait pages, 1 spread, 1 color page and a ComicInfo.xml.
+fn make_cbz(path: &Path) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut zip = zip::ZipWriter::new(File::create(path).unwrap());
+    let opts = SimpleFileOptions::default();
+    zip.start_file("ComicInfo.xml", opts).unwrap();
+    zip.write_all(
+        br#"<?xml version="1.0"?><ComicInfo><Series>Test Series</Series><Volume>7</Volume><Custom>x</Custom></ComicInfo>"#,
+    )
+    .unwrap();
+    for (name, data) in [
+        ("p10.png", page(400, 600)),
+        ("p2.png", page(400, 600)),
+        ("p1.png", page(400, 600)),
+        ("p3.png", page(800, 600)),
+        ("p11.jpg", color_page()),
+    ] {
+        zip.start_file(name, opts).unwrap();
+        zip.write_all(&data).unwrap();
+    }
+    zip.start_file("__MACOSX/._p1.png", opts).unwrap();
+    zip.write_all(b"junk").unwrap();
+    zip.finish().unwrap();
+}
+
+fn komaink(home: &Path) -> Command {
+    let mut cmd = Command::cargo_bin("komaink").unwrap();
+    cmd.env("HOME", home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env_remove("KOMAINK_LOG");
+    cmd
+}
+
+fn entries(cbz: &Path) -> Vec<String> {
+    let zip = zip::ZipArchive::new(File::open(cbz).unwrap()).unwrap();
+    zip.file_names().map(String::from).collect()
+}
+
+fn read_entry(cbz: &Path, name: &str) -> Vec<u8> {
+    let mut zip = zip::ZipArchive::new(File::open(cbz).unwrap()).unwrap();
+    let mut out = Vec::new();
+    zip.by_name(name).unwrap().read_to_end(&mut out).unwrap();
+    out
+}
+
+struct Env {
+    dir: tempfile::TempDir,
+}
+
+impl Env {
+    fn new() -> Self {
+        Self {
+            dir: tempfile::tempdir().unwrap(),
+        }
+    }
+    fn p(&self, rel: &str) -> PathBuf {
+        self.dir.path().join(rel)
+    }
+}
+
+#[test]
+fn converts_single_cbz_with_metadata_and_koreader() {
+    let env = Env::new();
+    make_cbz(&env.p("in/vol.cbz"));
+    komaink(env.dir.path())
+        .args(["convert", "-p", "kobo-clara-bw", "--koreader", "-o"])
+        .arg(env.p("out"))
+        .arg(env.p("in/vol.cbz"))
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("1 converted"));
+
+    let out = env.p("out/vol.cbz");
+    let names = entries(&out);
+    // ComicInfo first, 5 pages + 1 extra from the split spread, junk dropped
+    assert_eq!(
+        names,
+        vec![
+            "ComicInfo.xml",
+            "000.png",
+            "001.png",
+            "002.png",
+            "003.png",
+            "004.png",
+            "005.png"
+        ]
+    );
+    let xml = String::from_utf8(read_entry(&out, "ComicInfo.xml")).unwrap();
+    assert!(xml.contains("<Custom>x</Custom>"));
+    assert!(xml.contains("<PageCount>6</PageCount>"));
+    assert!(xml.contains("<Manga>YesAndRightToLeft</Manga>"));
+    assert!(xml.contains("Type=\"FrontCover\""));
+
+    // B/W profile: every page is gray, fits the screen and uses 16 levels
+    for name in &names[1..] {
+        let img = image::load_from_memory(&read_entry(&out, name)).unwrap();
+        assert!(
+            matches!(img, DynamicImage::ImageLuma8(_)),
+            "{name} not gray"
+        );
+        assert!(img.width() <= 1072 && img.height() <= 1448);
+        assert!(
+            img.width() == 1072 || img.height() == 1448,
+            "{name} not fitted"
+        );
+        assert!(img.to_luma8().pixels().all(|p| p.0[0] % 17 == 0));
+    }
+    let lua = std::fs::read_to_string(env.p("out/vol.sdr/metadata.cbz.lua")).unwrap();
+    assert!(lua.contains("\"Test Series v7\""));
+}
+
+#[test]
+fn second_run_is_skipped_unless_forced_or_options_change() {
+    let env = Env::new();
+    make_cbz(&env.p("in/vol.cbz"));
+    let run = |extra: &[&str]| {
+        komaink(env.dir.path())
+            .args(["convert", "-p", "kobo-sage", "-o"])
+            .arg(env.p("out"))
+            .arg(env.p("in"))
+            .args(extra)
+            .assert()
+            .success()
+    };
+    run(&[]).stderr(predicate::str::contains("1 converted"));
+    run(&[]).stderr(predicate::str::contains("1 skipped"));
+    run(&["--force"]).stderr(predicate::str::contains("1 converted"));
+    run(&["--set", "sharpen.amount=1.0"]).stderr(predicate::str::contains("1 converted"));
+}
+
+#[test]
+fn folder_structure_is_mirrored_and_naming_template_applies() {
+    let env = Env::new();
+    make_cbz(&env.p("lib/Series/a.cbz"));
+    make_cbz(&env.p("lib/Other/b.cbz"));
+    komaink(env.dir.path())
+        .args([
+            "convert",
+            "-p",
+            "tablet",
+            "--volume",
+            "9",
+            "--naming",
+            "{series} v{volume:03}",
+            "-o",
+        ])
+        .arg(env.p("out"))
+        .arg(env.p("lib"))
+        .assert()
+        .success();
+    assert!(env.p("out/Series/Test Series v009.cbz").is_file());
+    assert!(env.p("out/Other/Test Series v009.cbz").is_file());
+}
+
+#[test]
+fn color_profile_keeps_color_pages_as_jpeg() {
+    let env = Env::new();
+    make_cbz(&env.p("in/vol.cbz"));
+    komaink(env.dir.path())
+        .args([
+            "convert",
+            "-p",
+            "kobo-libra-colour",
+            "--direction",
+            "ltr",
+            "-o",
+        ])
+        .arg(env.p("out"))
+        .arg(env.p("in/vol.cbz"))
+        .assert()
+        .success();
+    let names = entries(&env.p("out/vol.cbz"));
+    assert_eq!(names.iter().filter(|n| n.ends_with(".jpg")).count(), 1);
+    let xml = String::from_utf8(read_entry(&env.p("out/vol.cbz"), "ComicInfo.xml")).unwrap();
+    assert!(!xml.contains("YesAndRightToLeft"));
+}
+
+#[test]
+fn dry_run_writes_nothing() {
+    let env = Env::new();
+    make_cbz(&env.p("in/vol.cbz"));
+    komaink(env.dir.path())
+        .args([
+            "convert",
+            "-n",
+            "-p",
+            "kobo-sage",
+            "--step",
+            "denoise:radius=2",
+            "-o",
+        ])
+        .arg(env.p("out"))
+        .arg(env.p("in"))
+        .assert()
+        .success()
+        .stdout(
+            predicate::str::contains("convert")
+                .and(predicate::str::contains("denoise > grayscale")),
+        )
+        .stdout(predicate::str::contains("radius = 2"));
+    assert!(!env.p("out").exists());
+}
+
+#[test]
+fn image_folder_input_and_report() {
+    let env = Env::new();
+    std::fs::create_dir_all(env.p("vol1")).unwrap();
+    std::fs::write(env.p("vol1/001.png"), page(400, 600)).unwrap();
+    std::fs::write(env.p("vol1/002.png"), page(400, 600)).unwrap();
+    komaink(env.dir.path())
+        .args(["convert", "-p", "kindle-scribe", "--report"])
+        .arg(env.p("report.json"))
+        .arg("-o")
+        .arg(env.p("out"))
+        .arg(env.p("vol1"))
+        .assert()
+        .success();
+    assert_eq!(entries(&env.p("out/vol1.cbz")).len(), 3);
+    let report: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(env.p("report.json")).unwrap()).unwrap();
+    assert_eq!(report["volumes"][0]["status"], "converted");
+    assert_eq!(report["volumes"][0]["pages_out"], 2);
+}
+
+#[test]
+fn preview_writes_split_halves() {
+    let env = Env::new();
+    make_cbz(&env.p("in/vol.cbz"));
+    komaink(env.dir.path())
+        .args(["preview", "-p", "kobo-sage", "--page", "3", "-o"])
+        .arg(env.p("prev/page.png"))
+        .arg(env.p("in/vol.cbz"))
+        .assert()
+        .success();
+    assert!(env.p("prev/page.png").is_file());
+    assert!(env.p("prev/page-2.png").is_file());
+}
+
+#[test]
+fn user_profile_from_config_file() {
+    let env = Env::new();
+    make_cbz(&env.p("in/vol.cbz"));
+    std::fs::write(
+        env.p("cfg.toml"),
+        "[defaults]\nprofile = \"tiny\"\n[profiles.tiny]\ninherits = \"kobo-sage\"\nwidth = 200\nheight = 300\n",
+    )
+    .unwrap();
+    komaink(env.dir.path())
+        .arg("--config")
+        .arg(env.p("cfg.toml"))
+        .args(["convert", "-o"])
+        .arg(env.p("out"))
+        .arg(env.p("in/vol.cbz"))
+        .assert()
+        .success();
+    let img = image::load_from_memory(&read_entry(&env.p("out/vol.cbz"), "001.png")).unwrap();
+    assert!(img.width() <= 200 && img.height() <= 300);
+}
+
+#[test]
+fn helpful_errors() {
+    let env = Env::new();
+    make_cbz(&env.p("in/vol.cbz"));
+    komaink(env.dir.path())
+        .args(["convert", "-o", "out"])
+        .arg(env.p("in/vol.cbz"))
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("no device profile selected"));
+    komaink(env.dir.path())
+        .args([
+            "convert",
+            "-p",
+            "kobo-sage",
+            "--step",
+            "sharpen:sigmaa=2",
+            "-o",
+            "out",
+        ])
+        .arg(env.p("in/vol.cbz"))
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("unknown parameter(s): sigmaa"));
+    komaink(env.dir.path())
+        .args(["convert", "-p", "nope", "-o", "out"])
+        .arg(env.p("in/vol.cbz"))
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("unknown profile 'nope'"));
+}
+
+#[test]
+fn listing_commands() {
+    let env = Env::new();
+    komaink(env.dir.path())
+        .args(["profiles", "list"])
+        .assert()
+        .success()
+        .stdout(
+            predicate::str::contains("kobo-libra-colour")
+                .and(predicate::str::contains("remarkable-2")),
+        );
+    komaink(env.dir.path())
+        .args(["profiles", "show", "kindle-paperwhite-5"])
+        .assert()
+        .success()
+        .stdout(
+            predicate::str::contains("[[pipeline.step]]")
+                .and(predicate::str::contains("width = 1236")),
+        );
+    komaink(env.dir.path())
+        .args(["steps", "show", "autocrop"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("padding"));
+    komaink(env.dir.path())
+        .args(["config", "init"])
+        .assert()
+        .success();
+    assert!(env.p(".config/komaink/config.toml").is_file());
+    komaink(env.dir.path())
+        .args(["config", "init"])
+        .assert()
+        .failure();
+}
