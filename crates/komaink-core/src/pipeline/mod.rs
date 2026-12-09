@@ -176,12 +176,12 @@ impl PipelineSpec {
         Ok(())
     }
 
-    pub fn to_toml(&self) -> String {
+    pub fn to_toml(&self) -> std::result::Result<String, toml::ser::Error> {
         #[derive(Serialize)]
         struct Wrapper<'a> {
             pipeline: &'a PipelineSpec,
         }
-        toml::to_string_pretty(&Wrapper { pipeline: self }).unwrap_or_default()
+        toml::to_string_pretty(&Wrapper { pipeline: self })
     }
 
     /// Short one-line description, e.g. `split > autocrop > resize`.
@@ -304,7 +304,7 @@ mod tests {
     #[test]
     fn toml_roundtrip() {
         let s = spec();
-        let parsed: toml::Table = toml::from_str(&s.to_toml()).unwrap();
+        let parsed: toml::Table = toml::from_str(&s.to_toml().unwrap()).unwrap();
         let back: PipelineSpec = parsed["pipeline"].clone().try_into().unwrap();
         assert_eq!(back, s);
     }

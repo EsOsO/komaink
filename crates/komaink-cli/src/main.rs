@@ -12,7 +12,8 @@ use indicatif::{HumanBytes, MultiProgress, ProgressBar, ProgressDrawTarget, Prog
 use komaink_core::archive::VolumeSource;
 use komaink_core::discover::{discover, DiscoveredVolume};
 use komaink_core::job::{
-    convert_volume, output_collisions, plan_volume, preview_page, Event, VolumeReport, VolumeStatus,
+    convert_volume, output_collisions, plan_volume, preview_page, ConvertOptions, Event,
+    PlannedVolume, VolumeReport, VolumeStatus,
 };
 use komaink_core::steps::{step_info, step_infos};
 use serde::Serialize;
@@ -204,34 +205,7 @@ fn convert(
     }
 
     if args.dry_run {
-        println!(
-            "Profile:  {} ({}x{}, {})",
-            opts.profile.name,
-            opts.profile.width,
-            opts.profile.height,
-            if opts.profile.color {
-                "color"
-            } else {
-                "grayscale"
-            }
-        );
-        println!("Pipeline: {}", opts.pipeline.summary());
-        println!();
-        for plan in &plans {
-            let pages = plan.source.page_names().map(|p| p.len()).unwrap_or(0);
-            let action = if plan.up_to_date {
-                "skip (up to date)"
-            } else {
-                "convert"
-            };
-            println!(
-                "{action:<18} {} ({pages} pages)\n{:<18} -> {}",
-                plan.source.path.display(),
-                "",
-                plan.output.display()
-            );
-        }
-        println!("\nEffective pipeline:\n{}", opts.pipeline.to_toml());
+        print_dry_run(&opts, &plans)?;
         return Ok(ExitCode::SUCCESS);
     }
 
@@ -315,6 +289,38 @@ fn convert(
     } else {
         ExitCode::SUCCESS
     })
+}
+
+fn print_dry_run(opts: &ConvertOptions, plans: &[PlannedVolume]) -> Result<()> {
+    println!(
+        "Profile:  {} ({}x{}, {})",
+        opts.profile.name,
+        opts.profile.width,
+        opts.profile.height,
+        if opts.profile.color {
+            "color"
+        } else {
+            "grayscale"
+        }
+    );
+    println!("Pipeline: {}", opts.pipeline.summary());
+    println!();
+    for plan in plans {
+        let pages = plan.source.page_names().map(|p| p.len()).unwrap_or(0);
+        let action = if plan.up_to_date {
+            "skip (up to date)"
+        } else {
+            "convert"
+        };
+        println!(
+            "{action:<18} {} ({pages} pages)\n{:<18} -> {}",
+            plan.source.path.display(),
+            "",
+            plan.output.display()
+        );
+    }
+    println!("\nEffective pipeline:\n{}", opts.pipeline.to_toml()?);
+    Ok(())
 }
 
 /// A profile as a `[profiles.<id>]` table that can be pasted into the config file.
