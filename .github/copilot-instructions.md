@@ -98,3 +98,7 @@ Parameter parsing rejects unconsumed keys via `Params::finish`, so every accepte
 - CLI integration tests use `assert_cmd`, `predicates`, `tempfile`, and generated CBZ fixtures under `crates/komaink-cli/tests/cli.rs`. Set an isolated `HOME`/`XDG_CONFIG_HOME` as those tests do to avoid the real user config.
 - Use the existing `Error` variants in `komaink-core/src/error.rs`; add a variant only when it is needed across a meaningful subsystem boundary.
 - Rust files use rustfmt defaults. Run clippy with `--all-targets -- -D warnings` before changes are considered complete.
+
+# IMPORTANT
+
+Alway reply in ASD-STE100 Simplified Technical English (STE).
