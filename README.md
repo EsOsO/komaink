@@ -151,7 +151,21 @@ Built-in profiles (`komaink profiles list`):
 | `kindle-scribe-3` | Kindle Scribe (3rd gen) | 1986×2648 | no | 16 | 1.8 |
 | `kindle-scribe-colorsoft` | Kindle Scribe Colorsoft | 1986×2648 | yes | 16 | 1.8 |
 | `kindle-colorsoft` | Kindle Colorsoft | 1272×1696 | yes | 16 | 1.8 |
+| `pocketbook-verse` | PocketBook Verse | 758×1024 | no | 16 | 1.8 |
+| `pocketbook-verse-pro` | PocketBook Verse Pro | 1072×1448 | no | 16 | 1.8 |
+| `pocketbook-verse-pro-color` | PocketBook Verse Pro Color | 1072×1448 | yes | 16 | 1.8 |
+| `pocketbook-verta` | PocketBook Verta | 1072×1448 | no | 16 | 1.8 |
+| `pocketbook-verta-color` | PocketBook Verta Color | 1072×1448 | yes | 16 | 1.8 |
+| `pocketbook-q` | PocketBook Q | 788×1576 | no | 16 | 1.8 |
+| `pocketbook-era` | PocketBook Era | 1264×1680 | no | 16 | 1.8 |
+| `pocketbook-era-lite` | PocketBook Era Lite | 1264×1680 | no | 16 | 1.8 |
+| `pocketbook-era-color` | PocketBook Era Color | 1264×1680 | yes | 16 | 1.8 |
+| `pocketbook-inkpad-4` | PocketBook InkPad 4 | 1404×1872 | no | 16 | 1.8 |
+| `pocketbook-inkpad-color-2` | PocketBook InkPad Color 2 | 1404×1872 | yes | 16 | 1.8 |
 | `pocketbook-inkpad-color-3` | PocketBook InkPad Color 3 | 1404×1872 | yes | 16 | 1.8 |
+| `pocketbook-inkpad-x-pro` | PocketBook InkPad X Pro | 1404×1872 | no | 16 | 1.8 |
+| `pocketbook-inkpad-eo` | PocketBook InkPad Eo | 1860×2480 | yes | 16 | 1.8 |
+| `pocketbook-color-note` | PocketBook Color Note | 1404×1872 | yes | 16 | 1.8 |
 | `boox-palma` | Boox Palma | 824×1648 | no | 16 | 1.8 |
 | `boox-page` | Boox Page | 1264×1680 | no | 16 | 1.8 |
 | `boox-note-air-3c` | Boox Note Air 3 C | 1404×1872 | yes | 16 | 1.8 |
