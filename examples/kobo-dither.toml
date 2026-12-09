@@ -2,14 +2,9 @@
 # Usage: komaink --config examples/kobo-dither.toml convert vol.cbz -o out
 
 [defaults]
-profile = "kobo-sage-dark"
+profile = "kobo-sage"
 koreader = true
 naming = "{series}/{series}[ v{volume:02}][ c{number:03}]"
-
-[profiles.kobo-sage-dark]
-inherits = "kobo-sage"
-name = "Kobo Sage (darker)"
-gamma = 2.0
 
 [[pipeline.step]]
 name = "split"
@@ -30,6 +25,7 @@ mode = "always"
 [[pipeline.step]]
 name = "levels"
 black_clip = 1.0
+gamma = 2.0
 
 [[pipeline.step]]
 name = "resize"

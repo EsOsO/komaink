@@ -26,8 +26,8 @@ pub const INFO: StepInfo = StepInfo {
         ),
         param(
             "gamma",
-            "<profile>",
-            "gamma correction (>1 darkens, useful on e-ink; 1 = none)",
+            "1.0",
+            "gamma correction (>1 darkens midtones, useful on e-ink; 1 = none)",
         ),
         param("contrast", "0.0", "contrast adjustment from -1.0 to 1.0"),
     ],
@@ -37,20 +37,16 @@ struct Levels {
     auto: bool,
     black_clip: f32,
     white_clip: f32,
-    gamma: Option<f32>,
+    gamma: f32,
     contrast: f32,
 }
 
 pub fn build(p: &mut Params) -> Result<Box<dyn Step>> {
-    let gamma = p.opt_f32("gamma")?;
-    if gamma.is_some_and(|g| !(0.1..=5.0).contains(&g)) {
-        return Err(p.error("'gamma' must be between 0.1 and 5.0"));
-    }
     Ok(Box::new(Levels {
         auto: p.bool("auto", true)?,
         black_clip: p.f32_in("black_clip", 0.5, 0.0, 20.0)?,
         white_clip: p.f32_in("white_clip", 0.5, 0.0, 20.0)?,
-        gamma,
+        gamma: p.f32_in("gamma", 1.0, 0.1, 5.0)?,
         contrast: p.f32_in("contrast", 0.0, -1.0, 1.0)?,
     }))
 }
@@ -106,10 +102,9 @@ impl Step for Levels {
         "levels"
     }
 
-    fn apply(&self, page: Page, ctx: &PageContext) -> Result<Vec<Page>> {
-        let gamma = self.gamma.unwrap_or(ctx.profile.gamma);
+    fn apply(&self, page: Page, _ctx: &PageContext) -> Result<Vec<Page>> {
         let (lo, hi) = self.bounds(&page.image);
-        let lut = self.lut(lo, hi, gamma);
+        let lut = self.lut(lo, hi, self.gamma);
         if lut.iter().enumerate().all(|(i, &v)| i as u8 == v) {
             return Ok(vec![page]);
         }
@@ -130,7 +125,7 @@ mod tests {
             auto: true,
             black_clip: 0.0,
             white_clip: 0.0,
-            gamma: None,
+            gamma: 1.0,
             contrast: 0.0,
         };
         let lut = l.lut(20, 220, 1.0);

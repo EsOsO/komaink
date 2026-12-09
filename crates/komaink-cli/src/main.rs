@@ -325,9 +325,6 @@ fn profile_toml(p: &komaink_core::profile::Profile) -> Result<String> {
     t.insert("height".into(), i64::from(p.height).into());
     t.insert("color".into(), p.color.into());
     t.insert("gray_levels".into(), i64::from(p.gray_levels).into());
-    // Via the shortest decimal form so 1.8f32 prints as 1.8, not 1.7999999523162842.
-    let gamma: f64 = p.gamma.to_string().parse()?;
-    t.insert("gamma".into(), gamma.into());
     t.insert(
         "pipeline".into(),
         toml::Value::try_from(p.effective_pipeline())?,

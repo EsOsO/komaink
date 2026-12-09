@@ -200,18 +200,17 @@ pub const EXAMPLE_CONFIG: &str = r#"# KomaInk configuration
 # `komaink profiles show <id>` prints a complete profile you can paste here.
 # [profiles.my-kobo]
 # inherits = "kobo-libra-colour"
-# name = "My Kobo, darker"
-# gamma = 2.0
+# name = "My Kobo, grayscale"
+# color = false
 #
 # Or define a device from scratch (only width and height are required; the
-# others default to: name: the id, color: false, gray_levels: 16, gamma: 1.8):
+# others default to: name: the id, color: false, gray_levels: 16):
 # [profiles.my-device]
 # name = "My device"
 # width = 1200
 # height = 1600
 # color = false
 # gray_levels = 16
-# gamma = 1.8
 #
 # A profile can carry its own pipeline, used instead of the derived default:
 # [[profiles.my-device.pipeline.step]]

@@ -128,52 +128,53 @@ A profile describes the target screen:
 | `width`, `height` | `resize` (portrait pixels; landscape spreads are handled by `split`) |
 | `color` | `grayscale` in `auto` mode (black-and-white devices get gray pages) |
 | `gray_levels` | `quantize` (2–256); the default pipeline adds `quantize` only when < 256 |
-| `gamma` | `levels` (default gamma; > 1 darkens midtones, which suits e-ink) |
 | `pipeline` | Optional pipeline that replaces the derived default |
 
-Profiles have no DPI field on purpose: readers (KOReader included) scale
-each page to fit the screen in pixels, so only the pixel resolution
-matters. Pages sized to the native resolution are displayed 1:1 whatever
-the panel density.
+Profiles hold only hardware characteristics. There is no DPI field:
+readers (KOReader included) scale each page to fit the screen in pixels,
+so only the pixel resolution matters; pages sized to the native
+resolution are displayed 1:1 whatever the panel density. There is no
+gamma field either: manufacturers do not publish one, so contrast is a
+pipeline setting (`levels.gamma`, see [Pipeline](#pipeline)).
 
 Built-in profiles (`komaink profiles list`):
 
-| ID | Device | Resolution | Color | Levels | Gamma |
-|---|---|---|---|---|---|
-| `kobo-clara-bw` | Kobo Clara BW | 1072×1448 | no | 16 | 1.8 |
-| `kobo-clara-colour` | Kobo Clara Colour | 1072×1448 | yes | 16 | 1.8 |
-| `kobo-libra-colour` | Kobo Libra Colour | 1264×1680 | yes | 16 | 1.8 |
-| `kobo-sage` | Kobo Sage | 1440×1920 | no | 16 | 1.8 |
-| `kobo-elipsa-2e` | Kobo Elipsa 2E | 1404×1872 | no | 16 | 1.8 |
-| `kindle-paperwhite-5` | Kindle Paperwhite 5 (11th gen) | 1236×1648 | no | 16 | 1.8 |
-| `kindle-paperwhite-6` | Kindle Paperwhite 6 (12th gen) | 1272×1696 | no | 16 | 1.8 |
-| `kindle-scribe` | Kindle Scribe (1st/2nd gen) | 1860×2480 | no | 16 | 1.8 |
-| `kindle-scribe-3` | Kindle Scribe (3rd gen) | 1986×2648 | no | 16 | 1.8 |
-| `kindle-scribe-colorsoft` | Kindle Scribe Colorsoft | 1986×2648 | yes | 16 | 1.8 |
-| `kindle-colorsoft` | Kindle Colorsoft | 1272×1696 | yes | 16 | 1.8 |
-| `pocketbook-verse` | PocketBook Verse | 758×1024 | no | 16 | 1.8 |
-| `pocketbook-verse-pro` | PocketBook Verse Pro | 1072×1448 | no | 16 | 1.8 |
-| `pocketbook-verse-pro-color` | PocketBook Verse Pro Color | 1072×1448 | yes | 16 | 1.8 |
-| `pocketbook-verta` | PocketBook Verta | 1072×1448 | no | 16 | 1.8 |
-| `pocketbook-verta-color` | PocketBook Verta Color | 1072×1448 | yes | 16 | 1.8 |
-| `pocketbook-q` | PocketBook Q | 788×1576 | no | 16 | 1.8 |
-| `pocketbook-era` | PocketBook Era | 1264×1680 | no | 16 | 1.8 |
-| `pocketbook-era-lite` | PocketBook Era Lite | 1264×1680 | no | 16 | 1.8 |
-| `pocketbook-era-color` | PocketBook Era Color | 1264×1680 | yes | 16 | 1.8 |
-| `pocketbook-inkpad-4` | PocketBook InkPad 4 | 1404×1872 | no | 16 | 1.8 |
-| `pocketbook-inkpad-color-2` | PocketBook InkPad Color 2 | 1404×1872 | yes | 16 | 1.8 |
-| `pocketbook-inkpad-color-3` | PocketBook InkPad Color 3 | 1404×1872 | yes | 16 | 1.8 |
-| `pocketbook-inkpad-x-pro` | PocketBook InkPad X Pro | 1404×1872 | no | 16 | 1.8 |
-| `pocketbook-inkpad-eo` | PocketBook InkPad Eo | 1860×2480 | yes | 16 | 1.8 |
-| `pocketbook-color-note` | PocketBook Color Note | 1404×1872 | yes | 16 | 1.8 |
-| `boox-palma` | Boox Palma | 824×1648 | no | 16 | 1.8 |
-| `boox-page` | Boox Page | 1264×1680 | no | 16 | 1.8 |
-| `boox-note-air-3c` | Boox Note Air 3 C | 1404×1872 | yes | 16 | 1.8 |
-| `boox-tab-ultra-c-pro` | Boox Tab Ultra C Pro | 1860×2480 | yes | 16 | 1.8 |
-| `remarkable-2` | reMarkable 2 | 1404×1872 | no | 16 | 1.8 |
-| `remarkable-paper-pro` | reMarkable Paper Pro | 1620×2160 | yes | 16 | 1.8 |
-| `remarkable-paper-pro-move` | reMarkable Paper Pro Move | 954×1696 | yes | 16 | 1.8 |
-| `tablet` | Generic tablet (iPad / Android) | 1536×2048 | yes | 256 | 1.0 |
+| ID | Device | Resolution | Color | Levels |
+|---|---|---|---|---|
+| `kobo-clara-bw` | Kobo Clara BW | 1072×1448 | no | 16 |
+| `kobo-clara-colour` | Kobo Clara Colour | 1072×1448 | yes | 16 |
+| `kobo-libra-colour` | Kobo Libra Colour | 1264×1680 | yes | 16 |
+| `kobo-sage` | Kobo Sage | 1440×1920 | no | 16 |
+| `kobo-elipsa-2e` | Kobo Elipsa 2E | 1404×1872 | no | 16 |
+| `kindle-paperwhite-5` | Kindle Paperwhite 5 (11th gen) | 1236×1648 | no | 16 |
+| `kindle-paperwhite-6` | Kindle Paperwhite 6 (12th gen) | 1272×1696 | no | 16 |
+| `kindle-scribe` | Kindle Scribe (1st/2nd gen) | 1860×2480 | no | 16 |
+| `kindle-scribe-3` | Kindle Scribe (3rd gen) | 1986×2648 | no | 16 |
+| `kindle-scribe-colorsoft` | Kindle Scribe Colorsoft | 1986×2648 | yes | 16 |
+| `kindle-colorsoft` | Kindle Colorsoft | 1272×1696 | yes | 16 |
+| `pocketbook-verse` | PocketBook Verse | 758×1024 | no | 16 |
+| `pocketbook-verse-pro` | PocketBook Verse Pro | 1072×1448 | no | 16 |
+| `pocketbook-verse-pro-color` | PocketBook Verse Pro Color | 1072×1448 | yes | 16 |
+| `pocketbook-verta` | PocketBook Verta | 1072×1448 | no | 16 |
+| `pocketbook-verta-color` | PocketBook Verta Color | 1072×1448 | yes | 16 |
+| `pocketbook-q` | PocketBook Q | 788×1576 | no | 16 |
+| `pocketbook-era` | PocketBook Era | 1264×1680 | no | 16 |
+| `pocketbook-era-lite` | PocketBook Era Lite | 1264×1680 | no | 16 |
+| `pocketbook-era-color` | PocketBook Era Color | 1264×1680 | yes | 16 |
+| `pocketbook-inkpad-4` | PocketBook InkPad 4 | 1404×1872 | no | 16 |
+| `pocketbook-inkpad-color-2` | PocketBook InkPad Color 2 | 1404×1872 | yes | 16 |
+| `pocketbook-inkpad-color-3` | PocketBook InkPad Color 3 | 1404×1872 | yes | 16 |
+| `pocketbook-inkpad-x-pro` | PocketBook InkPad X Pro | 1404×1872 | no | 16 |
+| `pocketbook-inkpad-eo` | PocketBook InkPad Eo | 1860×2480 | yes | 16 |
+| `pocketbook-color-note` | PocketBook Color Note | 1404×1872 | yes | 16 |
+| `boox-palma` | Boox Palma | 824×1648 | no | 16 |
+| `boox-page` | Boox Page | 1264×1680 | no | 16 |
+| `boox-note-air-3c` | Boox Note Air 3 C | 1404×1872 | yes | 16 |
+| `boox-tab-ultra-c-pro` | Boox Tab Ultra C Pro | 1860×2480 | yes | 16 |
+| `remarkable-2` | reMarkable 2 | 1404×1872 | no | 16 |
+| `remarkable-paper-pro` | reMarkable Paper Pro | 1620×2160 | yes | 16 |
+| `remarkable-paper-pro-move` | reMarkable Paper Pro Move | 954×1696 | yes | 16 |
+| `tablet` | Generic tablet (iPad / Android) | 1536×2048 | yes | 256 |
 
 Resolutions are the panels' native portrait values; if your device
 differs, use `--width`/`--height` or a custom profile. Color e-ink panels
@@ -185,14 +186,14 @@ Custom profiles go in the configuration file (see below):
 ```toml
 [profiles.my-kobo]             # inherit and change what you need
 inherits = "kobo-libra-colour"
-gamma = 2.0
+color = false                  # always grayscale
 
 [profiles.kobo-sage]           # same id as a built-in: tweak the built-in
 gray_levels = 8
 
 [profiles.my-device]           # from scratch: width and height are required,
 width = 1200                   # the rest defaults to name = id, color = false,
-height = 1600                  # gray_levels = 16, gamma = 1.8
+height = 1600                  # gray_levels = 16
 
 [[profiles.my-device.pipeline.step]]   # optional profile pipeline
 name = "resize"
@@ -211,8 +212,14 @@ including its pipeline, ready to be copied and edited.
 Unless the profile defines its own, the pipeline is derived from the profile:
 
 ```
-split > autocrop > denoise (disabled) > grayscale > levels > resize > sharpen > quantize (only if gray_levels < 256)
+split > autocrop > denoise (disabled) > grayscale > levels > resize > sharpen > quantize
 ```
+
+On e-ink profiles (`gray_levels` < 256) `levels` gets `gamma = 1.8`,
+which darkens midtones that e-ink renders too light (an empirical value,
+not a panel spec), and `quantize` is added. Other profiles get neutral
+`levels` and no `quantize`. Change it with `--set levels.gamma=2.0` or in
+your own pipeline (where `levels` is neutral unless you set `gamma`).
 
 | Step | What it does | Parameters (default) |
 |---|---|---|
@@ -220,7 +227,7 @@ split > autocrop > denoise (disabled) > grayscale > levels > resize > sharpen > 
 | `autocrop` | Removes uniform white/black margins | `background` auto/white/black (`auto`), `threshold` (24), `tolerance` (0.005), `max` (0.2: max fraction removed per side), `padding` (0 px) |
 | `denoise` | Median filter, for JPEG artifacts and scan noise | `radius` 1–3 (1) |
 | `grayscale` | Converts to gray | `mode` auto/always/detect (`auto`: always on B/W profiles, only for gray-looking pages on color profiles), `tolerance` (16), `max_color` (0.005) |
-| `levels` | Auto-levels, gamma, contrast | `auto` (true), `black_clip` (0.5 %), `white_clip` (0.5 %), `gamma` (profile), `contrast` (0.0) |
+| `levels` | Auto-levels, gamma, contrast | `auto` (true), `black_clip` (0.5 %), `white_clip` (0.5 %), `gamma` (1.0), `contrast` (0.0) |
 | `resize` | Fits the screen keeping the aspect ratio | `mode` fit/width/height/stretch (`fit`), `filter` lanczos3/catmull-rom/gaussian/triangle/nearest (`lanczos3`), `upscale` (true), `downscale` (true), `width`/`height` (profile) |
 | `sharpen` | Unsharp mask | `sigma` (1.0), `amount` (0.6), `threshold` (2) |
 | `quantize` | Reduces gray levels | `levels` (profile), `dither` none/floyd-steinberg/ordered (`none`), `color` (false: color pages are left alone) |

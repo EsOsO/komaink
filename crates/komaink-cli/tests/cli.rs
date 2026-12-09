@@ -356,7 +356,7 @@ fn listing_commands() {
                     "[[profiles.kindle-paperwhite-5.pipeline.step]]",
                 ))
                 .and(predicate::str::contains("width = 1236"))
-                .and(predicate::str::contains("gamma = 1.8\n")),
+                .and(predicate::str::contains("name = \"levels\"\ngamma = 1.8\n")),
         )
         .get_output()
         .stdout

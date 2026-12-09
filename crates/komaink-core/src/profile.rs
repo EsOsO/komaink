@@ -20,8 +20,6 @@ pub struct Profile {
     pub color: bool,
     /// Number of gray levels the panel can display (16 for most e-ink, 256 for LCD/OLED).
     pub gray_levels: u16,
-    /// Default gamma applied by the `levels` step (>1 darkens, <1 lightens).
-    pub gamma: f32,
     /// Custom default pipeline. When absent a pipeline is derived from the profile.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pipeline: Option<PipelineSpec>,
@@ -42,12 +40,18 @@ impl Profile {
 
 /// Pipeline derived from the device characteristics.
 pub fn default_pipeline(profile: &Profile) -> PipelineSpec {
+    // E-ink renders midtones too light: darken them a bit (empirical value).
+    let levels = if profile.is_eink() {
+        StepSpec::new("levels").with("gamma", 1.8)
+    } else {
+        StepSpec::new("levels")
+    };
     let mut step = vec![
         StepSpec::new("split"),
         StepSpec::new("autocrop"),
         StepSpec::new("denoise").disabled(),
         StepSpec::new("grayscale"),
-        StepSpec::new("levels"),
+        levels,
         StepSpec::new("resize"),
         StepSpec::new("sharpen"),
     ];
@@ -67,7 +71,6 @@ pub struct ProfileDef {
     pub height: Option<u32>,
     pub color: Option<bool>,
     pub gray_levels: Option<u16>,
-    pub gamma: Option<f32>,
     pub pipeline: Option<PipelineSpec>,
 }
 
@@ -88,9 +91,6 @@ impl ProfileDef {
         if let Some(v) = self.gray_levels {
             base.gray_levels = v;
         }
-        if let Some(v) = self.gamma {
-            base.gamma = v;
-        }
         if let Some(v) = &self.pipeline {
             base.pipeline = Some(v.clone());
         }
@@ -105,14 +105,12 @@ fn builtin(id: &str, name: &str, width: u32, height: u32, color: bool) -> Profil
         height,
         color,
         gray_levels: EINK_GRAY_LEVELS,
-        gamma: EINK_GAMMA,
         pipeline: None,
     }
 }
 
 /// E-ink panels (Carta, Kaleido, Gallery) drive 16 gray levels.
 const EINK_GRAY_LEVELS: u16 = 16;
-const EINK_GAMMA: f32 = 1.8;
 
 /// Built-in e-ink devices: id, name, native portrait resolution, color.
 const EINK_DEVICES: &[(&str, &str, u32, u32, bool)] = &[
@@ -272,7 +270,6 @@ fn builtin_profiles() -> Vec<Profile> {
         .collect();
     profiles.push(Profile {
         gray_levels: 256,
-        gamma: 1.0,
         ..builtin(
             "tablet",
             "Generic tablet (iPad / Android)",
@@ -383,12 +380,6 @@ pub fn validate(p: &Profile) -> Result<()> {
             p.id
         )));
     }
-    if !(0.1..=5.0).contains(&p.gamma) {
-        return Err(Error::Profile(format!(
-            "profile '{}': gamma must be between 0.1 and 5.0",
-            p.id
-        )));
-    }
     Ok(())
 }
 
@@ -407,13 +398,13 @@ mod tests {
             r#"
             [my-sage]
             inherits = "kobo-sage"
-            gamma = 1.2
+            gray_levels = 8
             "#,
         ))
         .unwrap();
         let p = reg.get("my-sage").unwrap();
         assert_eq!((p.width, p.height), (1440, 1920));
-        assert_eq!(p.gamma, 1.2);
+        assert_eq!(p.gray_levels, 8);
     }
 
     #[test]
