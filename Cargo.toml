@@ -7,7 +7,7 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 authors = ["KomaInk contributors"]
-repository = "https://github.com/komaink/komaink"
+repository = "https://github.com/EsOsO/komaink"
 rust-version = "1.80"
 
 [workspace.dependencies]
