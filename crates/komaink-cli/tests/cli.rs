@@ -61,6 +61,9 @@ fn komaink(home: &Path) -> Command {
     let mut cmd = Command::cargo_bin("komaink").unwrap();
     cmd.env("HOME", home)
         .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("APPDATA", home.join("AppData").join("Roaming"))
+        .env("LOCALAPPDATA", home.join("AppData").join("Local"))
+        .env("USERPROFILE", home)
         .env_remove("KOMAINK_LOG");
     cmd
 }
@@ -402,7 +405,15 @@ fn listing_commands() {
         .args(["config", "init"])
         .assert()
         .success();
-    assert!(env.p(".config/komaink/config.toml").is_file());
+    let config_path = komaink(env.dir.path())
+        .args(["config", "path"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let config_path = String::from_utf8(config_path).unwrap();
+    assert!(Path::new(config_path.trim()).is_file());
     komaink(env.dir.path())
         .args(["config", "init"])
         .assert()
