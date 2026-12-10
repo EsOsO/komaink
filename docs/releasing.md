@@ -17,7 +17,17 @@ release tag. Use tags such as `v0.2.0`; Cargo prerelease versions such as
    ```
 
 4. Commit and push the version change to `main`.
-5. Create and push a matching tag:
+5. Install `git-cliff` once with `cargo install git-cliff --version 2.14.2 --locked`.
+   Generate the changelog for the next tag, then commit and push it:
+
+   ```sh
+   git cliff --tag v0.2.0 --output CHANGELOG.md
+   git add CHANGELOG.md
+   git commit -m "docs(changelog): prepare v0.2.0"
+   git push origin main
+   ```
+
+6. Create and push a matching tag:
 
    ```sh
    git tag -a v0.2.0 -m "Release v0.2.0"
@@ -25,5 +35,8 @@ release tag. Use tags such as `v0.2.0`; Cargo prerelease versions such as
    ```
 
 The release workflow checks that the tag matches the CLI version. It tests
-and builds on Linux, Windows, and macOS. It then creates a GitHub Release
-with a platform archive and `SHA256SUMS`.
+that the changelog contains the release version, then tests and builds on
+Linux, Windows, and macOS. It creates a GitHub Release with a platform
+archive and `SHA256SUMS`. The `cliff.toml` file groups commit messages by
+type; use conventional commit messages such as `feat:`, `fix:`, and
+`refactor:` for clear entries.

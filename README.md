@@ -35,4 +35,5 @@ List supported devices with `komaink profiles list`.
 
 See the [user guide](docs/README.md) for installation, setup, commands,
 device profiles, and configuration. Start with [getting started](docs/getting-started.md)
-or see the full [command reference](docs/commands.md).
+or see the full [command reference](docs/commands.md). Read the
+[changelog](CHANGELOG.md) for the release history.
