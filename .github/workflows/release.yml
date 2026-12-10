@@ -1,0 +1,134 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.value }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check SemVer tag
+        id: version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_NAME" != v* ]]; then
+            echo "Release tags must start with v." >&2
+            exit 1
+          fi
+
+          version="${GITHUB_REF_NAME#v}"
+          package_version="$(cargo metadata --no-deps --locked --format-version 1 \
+            | jq -r '.packages[] | select(.name == "komaink-cli") | .version')"
+
+          if [[ "$version" != "$package_version" ]]; then
+            echo "Tag version $version does not match komaink-cli version $package_version." >&2
+            exit 1
+          fi
+
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: validate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux
+          - os: windows-latest
+            platform: windows
+          - os: macos-latest
+            platform: macos
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run tests
+        run: cargo test --workspace --locked
+      - name: Build release binary
+        run: cargo build --package komaink-cli --release --locked
+      - name: Find target triple
+        id: target
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          target="$(rustc -vV | sed -n 's/^host: //p')"
+          echo "triple=$target" >> "$GITHUB_OUTPUT"
+      - name: Find target triple on Windows
+        id: windows-target
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $target = rustc -vV | Select-String '^host:' | ForEach-Object { $_.ToString().Split(' ')[1] }
+          "triple=$target" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+      - name: Package Linux and macOS binary
+        if: runner.os != 'Windows'
+        env:
+          RELEASE_VERSION: ${{ needs.validate.outputs.version }}
+          TARGET: ${{ steps.target.outputs.triple }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p package release-assets
+          cp target/release/komaink package/
+          cp LICENSE package/
+          archive="komaink-v${RELEASE_VERSION}-${TARGET}.tar.gz"
+          tar -C package -czf "release-assets/$archive" .
+      - name: Package Windows binary
+        if: runner.os == 'Windows'
+        env:
+          RELEASE_VERSION: ${{ needs.validate.outputs.version }}
+          TARGET: ${{ steps.windows-target.outputs.triple }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path package, release-assets -Force | Out-Null
+          Copy-Item target/release/komaink.exe package/komaink.exe
+          Copy-Item LICENSE package/LICENSE
+          $archive = "komaink-v$env:RELEASE_VERSION-$env:TARGET.zip"
+          Compress-Archive -Path package/* -DestinationPath "release-assets/$archive"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.platform }}
+          path: release-assets/*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs:
+      - validate
+      - build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+      - name: Create checksums
+        shell: bash
+        run: |
+          cd dist
+          sha256sum ./*.tar.gz ./*.zip > SHA256SUMS
+      - name: Publish GitHub Release
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ needs.validate.outputs.version }}
+        shell: bash
+        run: |
+          args=(--verify-tag --title "KomaInk v${RELEASE_VERSION}" --generate-notes)
+          if [[ "$RELEASE_VERSION" == *-* ]]; then
+            args+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" dist/* "${args[@]}"

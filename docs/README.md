@@ -25,6 +25,7 @@ files optimized for a specific e-reader or tablet.
 
 - [Architecture](architecture.md): crates, modules, conversion flow, adding
   a step.
+- [Releasing](releasing.md): SemVer tags and automated GitHub releases.
 
 ## Conventions
 

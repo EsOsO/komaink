@@ -3,17 +3,31 @@
 KomaInk is a single command-line program, `komaink`, written in pure Rust:
 it needs no system libraries (no ImageMagick, no unzip).
 
-## With Nix
+## Download a release
 
-From a checkout of the repository, with flakes enabled:
+Download the archive for your operating system from the
+[latest GitHub release](https://github.com/EsOsO/komaink/releases/latest).
+The asset name includes the version and target platform.
+
+On Linux or macOS, extract the `.tar.gz` archive:
 
 ```sh
-nix run . -- --help                   # run without installing
-nix build && ./result/bin/komaink --help
-nix profile install .                 # install into your user profile
+tar -xzf komaink-v0.1.0-x86_64-unknown-linux-gnu.tar.gz
 ```
 
-## With Cargo
+Use the exact asset name from the release. On Windows, extract the `.zip`
+archive and add the folder that contains `komaink.exe` to `PATH`, or run
+the program from that folder.
+
+On Linux and macOS, place `komaink` in a folder on `PATH`. Then check the
+installation:
+
+```sh
+komaink --version
+komaink profiles list
+```
+
+## Build from source
 
 Requires Rust 1.80 or newer:
 
@@ -22,13 +36,6 @@ cargo install --path crates/komaink-cli
 ```
 
 The binary is installed in `~/.cargo/bin`, which must be in your `PATH`.
-
-## Check the installation
-
-```sh
-komaink --version
-komaink profiles list
-```
 
 ## Optional: a configuration file
 

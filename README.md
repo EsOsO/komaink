@@ -12,22 +12,15 @@ add KOReader settings.
 
 ## Install
 
-From a repository checkout, install with Nix:
+Download the archive for your system from the
+[latest GitHub release](https://github.com/EsOsO/komaink/releases/latest),
+extract it, and run `komaink` (`komaink.exe` on Windows). Releases include
+builds for Linux, macOS, and Windows.
 
-```sh
-nix profile install .
-```
-
-Or install with Cargo (Rust 1.80 or newer):
+To install from source, use Cargo (Rust 1.80 or newer):
 
 ```sh
 cargo install --path crates/komaink-cli
-```
-
-To run without installing, use Nix:
-
-```sh
-nix run . -- --help
 ```
 
 ## Convert a book
