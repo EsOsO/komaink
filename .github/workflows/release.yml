@@ -65,6 +65,10 @@ jobs:
       - name: Install Linux static linker
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2.9.3
+        with:
+          key: release-${{ matrix.os }}-${{ matrix.target }}
       - name: Run tests
         run: cargo test --workspace --locked --target ${{ matrix.target }}
       - name: Build release binary

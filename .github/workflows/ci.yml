@@ -25,6 +25,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2.9.3
+        with:
+          key: ci-${{ matrix.os }}-${{ runner.arch }}-native
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Run Clippy

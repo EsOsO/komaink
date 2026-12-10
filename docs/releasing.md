@@ -44,3 +44,11 @@ type; use conventional commit messages such as `feat:`, `fix:`, and
 Linux releases target `x86_64-unknown-linux-musl`. The workflow tests this
 target and checks that the release binary has no dynamic loader or
 shared-library dependencies before it packages the archive.
+
+CI and release builds cache Cargo downloads and compiled dependencies with
+`Swatinem/rust-cache`. Their cache keys are separate and include the platform
+and target; the action also accounts for the Rust compiler and dependency
+files. The first run builds without a cache. GitHub scopes release caches
+to their tag, so these caches help retries of that tag, not later release
+tags. Compare runs with the same toolchain, dependencies, and target to
+measure the gain; runner queue time is not affected.
