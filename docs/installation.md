@@ -12,12 +12,15 @@ The asset name includes the version and target platform.
 On Linux or macOS, extract the `.tar.gz` archive:
 
 ```sh
-tar -xzf komaink-v0.1.0-x86_64-unknown-linux-gnu.tar.gz
+tar -xzf komaink-v1.0.1-x86_64-unknown-linux-musl.tar.gz
 ```
 
 Use the exact asset name from the release. On Windows, extract the `.zip`
 archive and add the folder that contains `komaink.exe` to `PATH`, or run
 the program from that folder.
+
+Starting with version 1.0.1, Linux releases use static musl binaries.
+They do not require a specific host glibc version and also run on NixOS.
 
 On Linux and macOS, place `komaink` in a folder on `PATH`. Then check the
 installation:

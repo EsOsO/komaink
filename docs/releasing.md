@@ -40,3 +40,7 @@ Linux, Windows, and macOS. It creates a GitHub Release with a platform
 archive and `SHA256SUMS`. The `cliff.toml` file groups commit messages by
 type; use conventional commit messages such as `feat:`, `fix:`, and
 `refactor:` for clear entries.
+
+Linux releases target `x86_64-unknown-linux-musl`. The workflow tests this
+target and checks that the release binary has no dynamic loader or
+shared-library dependencies before it packages the archive.

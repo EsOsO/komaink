@@ -2,6 +2,13 @@
 
 Changes are grouped by commit type and generated from the commit history.
 
+## [1.0.1] - 2026-12-10
+
+### Fixes
+
+- Build static Linux releases with musl to remove the host glibc dependency.
+- Check that Linux release binaries have no dynamic loader or shared-library dependencies.
+
 ## [1.0.0] - 2026-12-10
 
 ### Features

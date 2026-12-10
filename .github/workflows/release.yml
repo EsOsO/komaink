@@ -49,42 +49,53 @@ jobs:
         include:
           - os: ubuntu-latest
             platform: linux
+            target: x86_64-unknown-linux-musl
           - os: windows-latest
             platform: windows
+            target: x86_64-pc-windows-msvc
           - os: macos-latest
             platform: macos
+            target: aarch64-apple-darwin
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install Linux static linker
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
       - name: Run tests
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --target ${{ matrix.target }}
       - name: Build release binary
-        run: cargo build --package komaink-cli --release --locked
-      - name: Find target triple
-        id: target
-        if: runner.os != 'Windows'
+        run: cargo build --package komaink-cli --release --locked --target ${{ matrix.target }}
+      - name: Check Linux binary is static
+        if: runner.os == 'Linux'
+        env:
+          TARGET: ${{ matrix.target }}
         shell: bash
         run: |
-          target="$(rustc -vV | sed -n 's/^host: //p')"
-          echo "triple=$target" >> "$GITHUB_OUTPUT"
-      - name: Find target triple on Windows
-        id: windows-target
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $target = rustc -vV | Select-String '^host:' | ForEach-Object { $_.ToString().Split(' ')[1] }
-          "triple=$target" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          set -euo pipefail
+          binary="target/$TARGET/release/komaink"
+          if readelf --program-headers "$binary" | grep -q INTERP; then
+            echo "Linux release binary must not use a dynamic loader." >&2
+            exit 1
+          fi
+          if readelf --dynamic "$binary" | grep -q NEEDED; then
+            echo "Linux release binary must not depend on shared libraries." >&2
+            exit 1
+          fi
+          "$binary" --version
       - name: Package Linux and macOS binary
         if: runner.os != 'Windows'
         env:
           RELEASE_VERSION: ${{ needs.validate.outputs.version }}
-          TARGET: ${{ steps.target.outputs.triple }}
+          TARGET: ${{ matrix.target }}
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p package release-assets
-          cp target/release/komaink package/
+          cp "target/$TARGET/release/komaink" package/
           cp LICENSE package/
           archive="komaink-v${RELEASE_VERSION}-${TARGET}.tar.gz"
           tar -C package -czf "release-assets/$archive" .
@@ -92,11 +103,11 @@ jobs:
         if: runner.os == 'Windows'
         env:
           RELEASE_VERSION: ${{ needs.validate.outputs.version }}
-          TARGET: ${{ steps.windows-target.outputs.triple }}
+          TARGET: ${{ matrix.target }}
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path package, release-assets -Force | Out-Null
-          Copy-Item target/release/komaink.exe package/komaink.exe
+          Copy-Item "target/$env:TARGET/release/komaink.exe" package/komaink.exe
           Copy-Item LICENSE package/LICENSE
           $archive = "komaink-v$env:RELEASE_VERSION-$env:TARGET.zip"
           Compress-Archive -Path package/* -DestinationPath "release-assets/$archive"
