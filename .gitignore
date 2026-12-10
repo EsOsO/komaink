@@ -4,3 +4,13 @@
 *.cbz
 !tests/fixtures/**/*.cbz
 .direnv/
+
+# Local environment files and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*:Zone.Identifier

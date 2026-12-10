@@ -31,6 +31,8 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 
+After each code change, run `cargo build` so the debug binary is ready for user testing. Run `cargo build --release` only when preparing a release.
+
 Run one test by name:
 
 ```sh
@@ -89,6 +91,7 @@ Parameter parsing rejects unconsumed keys via `Params::finish`, so every accepte
 
 ## Repository-specific conventions
 
+- Make small, focused commits regularly after changes pass the relevant checks. Update the workspace version using SemVer for each release-worthy change: patch for fixes, minor for backward-compatible features, and major for breaking changes. Set the version in the root `Cargo.toml` and keep `Cargo.lock` in sync; workspace crates inherit this version.
 - Natural image and volume ordering is important. Use existing discover/archive helpers rather than ordinary lexicographic sorting.
 - Input pages may be CBZ entries or image folders. CBZ-only output is supported; do not add CBR/RAR/PDF assumptions to archive code.
 - Invalid or unreadable individual pages should be reported and skipped according to existing volume-report behavior. Do not let one bad page prevent the remaining pages or volumes from being handled.
@@ -96,7 +99,7 @@ Parameter parsing rejects unconsumed keys via `Params::finish`, so every accepte
 - Metadata precedence is existing ComicInfo, then filename inference for missing fields, then CLI/config metadata overrides.
 - Archive writes must remain atomic: write a temporary file and rename only after successful completion.
 - CLI integration tests use `assert_cmd`, `predicates`, `tempfile`, and generated CBZ fixtures under `crates/komaink-cli/tests/cli.rs`. Set an isolated `HOME`/`XDG_CONFIG_HOME` as those tests do to avoid the real user config.
-- Use the existing `Error` variants in `komaink-core/src/error.rs`; add a variant only when it is needed across a meaningful subsystem boundary.
+- Use the existing `Error` variants in `crates/komaink-core/src/error.rs`; add a variant only when it is needed across a meaningful subsystem boundary.
 - Rust files use rustfmt defaults. Run clippy with `--all-targets -- -D warnings` before changes are considered complete.
 
 # IMPORTANT

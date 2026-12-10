@@ -41,7 +41,13 @@ fn init_logging(verbose: u8, quiet: bool) {
         _ => "debug",
     };
     let filter = tracing_subscriber::EnvFilter::try_from_env("KOMAINK_LOG").unwrap_or_else(|_| {
-        tracing_subscriber::EnvFilter::new(format!("komaink={level},komaink_core={level}"))
+        let default_filter = format!("komaink={level},komaink_core={level}");
+        let default_filter = if quiet {
+            default_filter
+        } else {
+            format!("komaink_core::steps::upscale_ai=info,{default_filter}")
+        };
+        tracing_subscriber::EnvFilter::new(default_filter)
     });
     tracing_subscriber::fmt()
         .with_env_filter(filter)

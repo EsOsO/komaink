@@ -34,7 +34,7 @@ pub struct Cli {
 
 #[derive(Subcommand, Debug)]
 pub enum Command {
-    /// Convert one or more volumes (CBZ files or folders) into optimized CBZ files
+    /// Convert CBZ files and image folders into optimized CBZ files
     Convert(ConvertArgs),
     /// Run the pipeline on a single page and save the result as an image
     Preview(PreviewArgs),
@@ -133,11 +133,11 @@ pub struct ProcessArgs {
     #[arg(short, long, value_enum)]
     pub direction: Option<DirectionArg>,
 
-    /// Image format inside the CBZ (auto: PNG for gray, JPEG for color; WebP is lossless)
+    /// Output image format: auto, png, jpeg, or lossless webp; auto uses PNG for gray and JPEG for color
     #[arg(short, long, value_enum)]
     pub format: Option<FormatArg>,
 
-    /// JPEG quality (1-100)
+    /// JPEG quality for auto color pages or jpeg output (1-100)
     #[arg(long, value_parser = clap::value_parser!(u8).range(1..=100))]
     pub quality: Option<u8>,
 
@@ -199,11 +199,11 @@ pub struct MetadataArgs {
 
 #[derive(Args, Debug)]
 pub struct ConvertArgs {
-    /// CBZ files or folders (folders are scanned recursively)
+    /// CBZ files, image folders, or libraries (images: BMP, GIF, JPEG, PNG, WebP)
     #[arg(required = true, value_name = "INPUT")]
     pub inputs: Vec<PathBuf>,
 
-    /// Output folder (input folders are mirrored unless --naming contains "/")
+    /// Output folder for CBZ files (input folders are mirrored unless --naming contains "/")
     #[arg(short, long, value_name = "DIR")]
     pub output: PathBuf,
 
@@ -241,14 +241,14 @@ pub struct ConvertArgs {
 
 #[derive(Args, Debug)]
 pub struct PreviewArgs {
-    /// CBZ file or image folder
+    /// CBZ file or image folder (images: BMP, GIF, JPEG, PNG, WebP)
     pub input: PathBuf,
 
     /// Page number (1-based)
     #[arg(long, default_value_t = 1)]
     pub page: usize,
 
-    /// Output image path (extension is adjusted to the encoded format)
+    /// Output image path (extension is adjusted to PNG, JPG, or WebP)
     #[arg(short, long)]
     pub output: PathBuf,
 
