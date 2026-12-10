@@ -58,12 +58,16 @@ fn make_cbz(path: &Path) {
 }
 
 fn komaink(home: &Path) -> Command {
+    let appdata = home.join("AppData").join("Roaming");
+    let local_appdata = home.join("AppData").join("Local");
+    std::fs::create_dir_all(&appdata).unwrap();
+    std::fs::create_dir_all(&local_appdata).unwrap();
+
     let mut cmd = Command::cargo_bin("komaink").unwrap();
     cmd.env("HOME", home)
         .env("XDG_CONFIG_HOME", home.join(".config"))
-        .env("APPDATA", home.join("AppData").join("Roaming"))
-        .env("LOCALAPPDATA", home.join("AppData").join("Local"))
-        .env("USERPROFILE", home)
+        .env("APPDATA", appdata)
+        .env("LOCALAPPDATA", local_appdata)
         .env_remove("KOMAINK_LOG");
     cmd
 }
