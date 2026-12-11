@@ -8,6 +8,7 @@ komaink [GLOBAL OPTIONS] <COMMAND>
 |---|---|
 | [`convert`](#convert) | Convert volumes into optimized CBZ files |
 | [`preview`](#preview) | Process one page and save it as an image |
+| [`benchmark`](#benchmark) | Compare pipeline settings on one page |
 | [`profiles list`, `profiles show <ID>`](#profiles) | Device profiles |
 | [`steps list`, `steps show <NAME>`](#steps) | Pipeline steps and their parameters |
 | [`config init`, `config path`](#config) | Configuration file |
@@ -126,6 +127,42 @@ and size:
 ```
 p3.png (1232x1920, 561.97 KiB)
 ```
+
+## benchmark
+
+```sh
+komaink benchmark vol.cbz -p kobo-sage --page 5 \
+  --vary levels.gamma=1.0,1.5,2.0 \
+  --vary sharpen.amount=0.0,0.6 \
+  --crop 100,200,400,400 --columns 3 -o comparison.png
+```
+
+The command tests every combination of the comma-separated values. Repeat
+`--vary` for each step parameter. It accepts the processing and metadata
+options of `preview`. Add a missing step with `--step`; use
+`komaink steps show <name>` to see its parameters. Values use the same syntax
+as `--set`; commas cannot be part of a value. The limit is 256 combinations.
+
+The PNG shows the chosen crop of each processed page, the parameter values,
+and the time in milliseconds. Each time is one run: decoding the source page,
+running the complete pipeline, and encoding all resulting images. It excludes
+loading the volume, building the pipeline, and drawing the comparison. Times
+can vary between runs and include any first-use costs.
+
+`--crop X,Y,WIDTH,HEIGHT` uses pixels in the processed image, starting at
+the top left. All outputs must contain that rectangle. `--part` selects a
+1-based output image when a page splits (default 1). Changes to split,
+autocrop, resize, or other geometry can move the content, so equal output
+coordinates do not necessarily show the same source area. The comparison
+image is limited to 100 million pixels and will not overwrite a file.
+
+After opening the image, select a result number, a new profile ID, and a
+new TOML file path. Enter `0` to skip saving. Run a later conversion with
+`--config selected.toml`. The file includes the selected pipeline and the
+effective image format, quality and direction as defaults. A global
+`[pipeline]` in another loaded config still takes precedence; use
+`--no-user-config` if necessary. Neither the PNG nor the config file
+overwrites an existing file.
 
 ## profiles
 

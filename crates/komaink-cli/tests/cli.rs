@@ -100,6 +100,95 @@ impl Env {
 }
 
 #[test]
+fn benchmark_compares_grid_and_saves_selected_profile() {
+    let env = Env::new();
+    make_cbz(&env.p("vol.cbz"));
+    let config = env.p("selected.toml");
+    let answers = format!("3\nmanga-test\n{}\n", config.display());
+    komaink(env.dir.path())
+        .args([
+            "benchmark",
+            "-p",
+            "kobo-sage",
+            "--pipeline",
+            "levels",
+            "--set",
+            "levels.auto=false",
+            "--vary",
+            "levels.gamma=1.0,2.0",
+            "--vary",
+            "levels.contrast=0.0,0.5",
+            "--crop",
+            "50,70,100,100",
+            "--columns",
+            "2",
+            "-o",
+        ])
+        .arg(env.p("comparison.png"))
+        .arg(env.p("vol.cbz"))
+        .write_stdin(answers)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "#4 levels.gamma=2.0; levels.contrast=0.5",
+        ));
+
+    let image = image::open(env.p("comparison.png")).unwrap().to_rgb8();
+    assert_eq!(image.width(), 768);
+    let tile_height = image.height() / 2;
+    assert_ne!(
+        image.get_pixel(10, tile_height - 90),
+        image.get_pixel(10, tile_height * 2 - 90)
+    );
+
+    let config_text = std::fs::read_to_string(&config).unwrap();
+    let parsed: toml::Value = toml::from_str(&config_text).unwrap();
+    assert_eq!(parsed["defaults"]["profile"].as_str(), Some("manga-test"));
+    let step = &parsed["profiles"]["manga-test"]["pipeline"]["step"][0];
+    assert_eq!(step["gamma"].as_float(), Some(2.0));
+    assert_eq!(step["contrast"].as_float(), Some(0.0));
+    komaink(env.dir.path())
+        .arg("--config")
+        .arg(config)
+        .args(["preview", "--page", "1", "-o"])
+        .arg(env.p("selected.png"))
+        .arg(env.p("vol.cbz"))
+        .assert()
+        .success();
+}
+
+#[test]
+fn benchmark_rejects_bad_variants_and_crops_without_output() {
+    let env = Env::new();
+    make_cbz(&env.p("vol.cbz"));
+    for (vary, crop, error) in [
+        ("levels.gamma=1.0,0.0", "0,0,50,50", "invalid combination"),
+        ("levels.gamma=1.0", "390,590,50,50", "crop is outside"),
+        ("levels.gamma=1.0,", "0,0,50,50", "empty value"),
+    ] {
+        komaink(env.dir.path())
+            .args([
+                "benchmark",
+                "-p",
+                "kobo-sage",
+                "--pipeline",
+                "levels",
+                "--vary",
+                vary,
+                "--crop",
+                crop,
+                "-o",
+            ])
+            .arg(env.p("comparison.png"))
+            .arg(env.p("vol.cbz"))
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains(error));
+        assert!(!env.p("comparison.png").exists());
+    }
+}
+
+#[test]
 fn converts_single_cbz_with_metadata_and_koreader() {
     let env = Env::new();
     make_cbz(&env.p("in/vol.cbz"));

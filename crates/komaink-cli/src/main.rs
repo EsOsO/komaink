@@ -1,4 +1,5 @@
 mod args;
+mod benchmark;
 mod config;
 
 use std::path::Path;
@@ -62,6 +63,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
     match cli.command {
         Command::Convert(args) => convert(&cfg, &registry, args, cli.quiet),
         Command::Preview(args) => preview(&cfg, &registry, args),
+        Command::Benchmark(args) => benchmark::run(&cfg, &registry, args),
         Command::Profiles { cmd } => {
             match cmd {
                 ProfilesCmd::List => {

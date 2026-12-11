@@ -38,6 +38,8 @@ pub enum Command {
     Convert(ConvertArgs),
     /// Run the pipeline on a single page and save the result as an image
     Preview(PreviewArgs),
+    /// Compare a grid of pipeline parameter values on one page
+    Benchmark(BenchmarkArgs),
     /// List or inspect device profiles
     Profiles {
         #[command(subcommand)]
@@ -252,6 +254,32 @@ pub struct PreviewArgs {
     #[arg(short, long)]
     pub output: PathBuf,
 
+    #[command(flatten)]
+    pub process: ProcessArgs,
+}
+
+#[derive(Args, Debug)]
+pub struct BenchmarkArgs {
+    /// CBZ file or image folder
+    pub input: PathBuf,
+    /// Page number (1-based)
+    #[arg(long, default_value_t = 1)]
+    pub page: usize,
+    /// Output image number for pages split into several images (1-based)
+    #[arg(long, default_value_t = 1)]
+    pub part: usize,
+    /// Crop in processed image pixels: X,Y,WIDTH,HEIGHT
+    #[arg(long, value_name = "X,Y,WIDTH,HEIGHT")]
+    pub crop: String,
+    /// Values for a parameter, e.g. levels.gamma=1.0,1.5,2.0 (repeatable)
+    #[arg(long = "vary", required = true, value_name = "STEP.KEY=VALUE,...")]
+    pub vary: Vec<String>,
+    /// Maximum number of comparison columns
+    #[arg(long, default_value_t = 3)]
+    pub columns: u32,
+    /// Output PNG file; existing files are not overwritten
+    #[arg(short, long, value_name = "FILE")]
+    pub output: PathBuf,
     #[command(flatten)]
     pub process: ProcessArgs,
 }
