@@ -2,6 +2,17 @@
 
 Changes are grouped by commit type and generated from the commit history.
 
+## [1.1.0] - 2026-12-11
+
+### Features
+
+- Add visual pipeline benchmark ([24da446](https://github.com/EsOsO/komaink/commit/24da44677d0dc8993b3a2ca18a2f59f28af6c46e))
+
+### Fixes
+
+- Include original crop in benchmark ([0bb68dd](https://github.com/EsOsO/komaink/commit/0bb68ddba1af1764d6b264dfca49328a4b8f1562))
+- Resize benchmark reference before cropping ([19b8561](https://github.com/EsOsO/komaink/commit/19b8561ef030c6c47ce8c9b1097614586d832319))
+
 ## [1.0.1] - 2026-12-10
 
 ### Fixes
