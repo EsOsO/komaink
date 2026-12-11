@@ -143,14 +143,20 @@ options of `preview`. Add a missing step with `--step`; use
 `komaink steps show <name>` to see its parameters. Values use the same syntax
 as `--set`; commas cannot be part of a value. The limit is 256 combinations.
 
-The PNG shows the original crop first, followed by each processed crop, the
-parameter values, and the time in milliseconds. Each time is one run: decoding the source page,
-running the complete pipeline, and encoding all resulting images. It excludes
+The PNG shows the original page resized before cropping, followed by each
+processed crop, the parameter values, and the time in milliseconds. The
+reference uses only the first `resize` step from the effective pipeline, with
+its base settings before `--vary`. It runs even if that step is disabled. If
+there is no `resize` step, the reference uses the default resize for the
+selected profile. Other steps do not run on the reference.
+
+Each time is one run: decoding the source page, running the complete pipeline,
+and encoding all resulting images. It excludes
 loading the volume, building the pipeline, and drawing the comparison. Times
 can vary between runs and include any first-use costs.
 
-`--crop X,Y,WIDTH,HEIGHT` uses pixels starting at the top left. The original
-page and all outputs must contain that rectangle. `--part` selects a
+`--crop X,Y,WIDTH,HEIGHT` uses pixels starting at the top left. The resized
+original and all outputs must contain that rectangle. `--part` selects a
 1-based output image when a page splits (default 1). Changes to split,
 autocrop, resize, or other geometry can move the content, so equal output
 coordinates do not necessarily show the same source area. The comparison

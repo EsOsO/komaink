@@ -110,6 +110,10 @@ fn benchmark_compares_grid_and_saves_selected_profile() {
             "benchmark",
             "-p",
             "kobo-sage",
+            "--width",
+            "400",
+            "--height",
+            "600",
             "--pipeline",
             "levels",
             "--set",
@@ -175,7 +179,7 @@ fn benchmark_rejects_bad_variants_and_crops_without_output() {
         (
             "levels.gamma=1.0",
             "390,590,50,50",
-            "crop is outside the original page",
+            "crop is outside the resized original page",
         ),
         ("levels.gamma=1.0,", "0,0,50,50", "empty value"),
     ] {
@@ -184,6 +188,10 @@ fn benchmark_rejects_bad_variants_and_crops_without_output() {
                 "benchmark",
                 "-p",
                 "kobo-sage",
+                "--width",
+                "400",
+                "--height",
+                "600",
                 "--pipeline",
                 "levels",
                 "--vary",
@@ -202,7 +210,7 @@ fn benchmark_rejects_bad_variants_and_crops_without_output() {
 }
 
 #[test]
-fn benchmark_rejects_crop_outside_original_even_if_output_is_larger() {
+fn benchmark_crops_original_after_resize() {
     let env = Env::new();
     make_cbz(&env.p("vol.cbz"));
     komaink(env.dir.path())
@@ -210,22 +218,77 @@ fn benchmark_rejects_crop_outside_original_even_if_output_is_larger() {
             "benchmark",
             "-p",
             "kobo-sage",
+            "--width",
+            "800",
+            "--height",
+            "1200",
             "--pipeline",
             "resize,levels",
+            "--set",
+            "resize.filter=nearest",
+            "--set",
+            "levels.auto=false",
             "--vary",
             "levels.gamma=1.0",
             "--crop",
-            "500,0,50,50",
+            "500,100,50,50",
             "-o",
         ])
         .arg(env.p("comparison.png"))
         .arg(env.p("vol.cbz"))
+        .write_stdin("0\n")
         .assert()
-        .failure()
-        .stderr(predicate::str::contains(
-            "crop is outside the original page",
-        ));
-    assert!(!env.p("comparison.png").exists());
+        .success();
+    let comparison = image::open(env.p("comparison.png")).unwrap().to_rgb8();
+    let original = image::load_from_memory(&page(400, 600))
+        .unwrap()
+        .resize_exact(800, 1200, image::imageops::FilterType::Nearest)
+        .to_rgb8();
+    assert_eq!(
+        comparison.get_pixel(10, comparison.height() - 40),
+        original.get_pixel(510, 110)
+    );
+    assert_eq!(
+        comparison.get_pixel(10, comparison.height() - 40),
+        comparison.get_pixel(394, comparison.height() - 40)
+    );
+}
+
+#[test]
+fn benchmark_resizes_original_without_resize_step() {
+    let env = Env::new();
+    make_cbz(&env.p("vol.cbz"));
+    komaink(env.dir.path())
+        .args([
+            "benchmark",
+            "-p",
+            "kobo-sage",
+            "--width",
+            "200",
+            "--height",
+            "300",
+            "--pipeline",
+            "levels",
+            "--vary",
+            "levels.gamma=1.0",
+            "--crop",
+            "50,50,50,50",
+            "-o",
+        ])
+        .arg(env.p("comparison.png"))
+        .arg(env.p("vol.cbz"))
+        .write_stdin("0\n")
+        .assert()
+        .success();
+    let comparison = image::open(env.p("comparison.png")).unwrap().to_rgb8();
+    let original = image::load_from_memory(&page(400, 600))
+        .unwrap()
+        .resize_exact(200, 300, image::imageops::FilterType::Lanczos3)
+        .to_rgb8();
+    assert_eq!(
+        comparison.get_pixel(10, comparison.height() - 40),
+        original.get_pixel(60, 60)
+    );
 }
 
 #[test]

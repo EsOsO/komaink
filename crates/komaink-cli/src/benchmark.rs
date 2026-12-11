@@ -13,7 +13,7 @@ use komaink_core::discover::discover;
 use komaink_core::encode::encode;
 use komaink_core::metadata::{infer_from_filename, resolve_direction, ComicInfo};
 use komaink_core::page::{Page, PageContext};
-use komaink_core::pipeline::{parse_set_arg, Pipeline, PipelineSpec};
+use komaink_core::pipeline::{parse_set_arg, Pipeline, PipelineSpec, StepSpec};
 use komaink_core::profile::ProfileRegistry;
 
 use crate::args::BenchmarkArgs;
@@ -152,14 +152,6 @@ pub fn run(cfg: &Config, registry: &ProfileRegistry, args: BenchmarkArgs) -> Res
         );
     }
     let raw = &loaded.pages[args.page - 1];
-    let original = image::load_from_memory(&raw.data).context("decoding source page")?;
-    if !crop_fits(crop, &original) {
-        bail!(
-            "crop is outside the original page ({}x{})",
-            original.width(),
-            original.height()
-        );
-    }
     let mut info = loaded
         .comic_info
         .as_deref()
@@ -173,6 +165,29 @@ pub fn run(cfg: &Config, registry: &ProfileRegistry, args: BenchmarkArgs) -> Res
         index: args.page - 1,
         total: loaded.pages.len(),
     };
+    let mut resize = opts
+        .pipeline
+        .step
+        .iter()
+        .find(|step| step.name == "resize")
+        .cloned()
+        .unwrap_or_else(|| StepSpec::new("resize"));
+    resize.enabled = true;
+    let reference_pipeline = Pipeline::build(&PipelineSpec { step: vec![resize] })?;
+    let source_image = image::load_from_memory(&raw.data).context("decoding source page")?;
+    let original = reference_pipeline
+        .run(Page::new(source_image), &ctx)?
+        .into_iter()
+        .next()
+        .context("resize produced no original page")?
+        .image;
+    if !crop_fits(crop, &original) {
+        bail!(
+            "crop is outside the resized original page ({}x{})",
+            original.width(),
+            original.height()
+        );
+    }
 
     let tile_width = crop[2].max(384);
     let text_width = (tile_width / 8) as usize;
@@ -202,7 +217,7 @@ pub fn run(cfg: &Config, registry: &ProfileRegistry, args: BenchmarkArgs) -> Res
         bail!("comparison image exceeds {MAX_PIXELS} pixels; use a smaller crop or grid");
     }
     let mut sheet = RgbImage::from_pixel(width, height, Rgb([255, 255, 255]));
-    draw_text(&mut sheet, "Original", 0, 4);
+    draw_text(&mut sheet, "Original (resized)", 0, 4);
     let fragment = original
         .crop_imm(crop[0], crop[1], crop[2], crop[3])
         .to_rgb8();
