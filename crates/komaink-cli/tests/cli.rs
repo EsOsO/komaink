@@ -135,10 +135,19 @@ fn benchmark_compares_grid_and_saves_selected_profile() {
 
     let image = image::open(env.p("comparison.png")).unwrap().to_rgb8();
     assert_eq!(image.width(), 768);
-    let tile_height = image.height() / 2;
+    let tile_height = image.height() / 3;
+    let original = image::load_from_memory(&page(400, 600)).unwrap().to_rgb8();
+    assert_eq!(
+        image.get_pixel(10, tile_height - 90),
+        original.get_pixel(60, 80)
+    );
+    assert_eq!(
+        image.get_pixel(10, tile_height - 90),
+        image.get_pixel(394, tile_height - 90)
+    );
     assert_ne!(
         image.get_pixel(10, tile_height - 90),
-        image.get_pixel(10, tile_height * 2 - 90)
+        image.get_pixel(394, tile_height * 2 - 90)
     );
 
     let config_text = std::fs::read_to_string(&config).unwrap();
@@ -163,7 +172,11 @@ fn benchmark_rejects_bad_variants_and_crops_without_output() {
     make_cbz(&env.p("vol.cbz"));
     for (vary, crop, error) in [
         ("levels.gamma=1.0,0.0", "0,0,50,50", "invalid combination"),
-        ("levels.gamma=1.0", "390,590,50,50", "crop is outside"),
+        (
+            "levels.gamma=1.0",
+            "390,590,50,50",
+            "crop is outside the original page",
+        ),
         ("levels.gamma=1.0,", "0,0,50,50", "empty value"),
     ] {
         komaink(env.dir.path())
@@ -186,6 +199,33 @@ fn benchmark_rejects_bad_variants_and_crops_without_output() {
             .stderr(predicate::str::contains(error));
         assert!(!env.p("comparison.png").exists());
     }
+}
+
+#[test]
+fn benchmark_rejects_crop_outside_original_even_if_output_is_larger() {
+    let env = Env::new();
+    make_cbz(&env.p("vol.cbz"));
+    komaink(env.dir.path())
+        .args([
+            "benchmark",
+            "-p",
+            "kobo-sage",
+            "--pipeline",
+            "resize,levels",
+            "--vary",
+            "levels.gamma=1.0",
+            "--crop",
+            "500,0,50,50",
+            "-o",
+        ])
+        .arg(env.p("comparison.png"))
+        .arg(env.p("vol.cbz"))
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(
+            "crop is outside the original page",
+        ));
+    assert!(!env.p("comparison.png").exists());
 }
 
 #[test]

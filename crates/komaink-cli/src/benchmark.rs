@@ -83,6 +83,15 @@ fn crop_rect(value: &str) -> Result<[u32; 4]> {
     Ok([nums[0], nums[1], nums[2], nums[3]])
 }
 
+fn crop_fits(crop: [u32; 4], image: &DynamicImage) -> bool {
+    crop[0]
+        .checked_add(crop[2])
+        .is_some_and(|x| x <= image.width())
+        && crop[1]
+            .checked_add(crop[3])
+            .is_some_and(|y| y <= image.height())
+}
+
 fn lines(text: &str, width: usize) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
     chars
@@ -143,6 +152,14 @@ pub fn run(cfg: &Config, registry: &ProfileRegistry, args: BenchmarkArgs) -> Res
         );
     }
     let raw = &loaded.pages[args.page - 1];
+    let original = image::load_from_memory(&raw.data).context("decoding source page")?;
+    if !crop_fits(crop, &original) {
+        bail!(
+            "crop is outside the original page ({}x{})",
+            original.width(),
+            original.height()
+        );
+    }
     let mut info = loaded
         .comic_info
         .as_deref()
@@ -176,14 +193,20 @@ pub fn run(cfg: &Config, registry: &ProfileRegistry, args: BenchmarkArgs) -> Res
         .context("label too long")?
         + 8;
     let tile_height = crop[3].checked_add(header).context("crop too large")?;
-    let columns = args.columns.min(variants.len() as u32);
-    let rows = (variants.len() as u32).div_ceil(columns);
+    let tile_count = variants.len() as u32 + 1;
+    let columns = args.columns.min(tile_count);
+    let rows = tile_count.div_ceil(columns);
     let width = tile_width.checked_mul(columns).context("image too wide")?;
     let height = tile_height.checked_mul(rows).context("image too tall")?;
     if u64::from(width) * u64::from(height) > MAX_PIXELS {
         bail!("comparison image exceeds {MAX_PIXELS} pixels; use a smaller crop or grid");
     }
     let mut sheet = RgbImage::from_pixel(width, height, Rgb([255, 255, 255]));
+    draw_text(&mut sheet, "Original", 0, 4);
+    let fragment = original
+        .crop_imm(crop[0], crop[1], crop[2], crop[3])
+        .to_rgb8();
+    imageops::replace(&mut sheet, &fragment, 0, i64::from(header));
     for (i, variant) in variants.iter().enumerate() {
         let pipeline = Pipeline::build(&variant.pipeline)
             .with_context(|| format!("invalid combination: {}", variant.label))?;
@@ -204,13 +227,7 @@ pub fn run(cfg: &Config, registry: &ProfileRegistry, args: BenchmarkArgs) -> Res
             )
         })?;
         let image = image::load_from_memory(&part.bytes).context("decoding processed image")?;
-        if crop[0]
-            .checked_add(crop[2])
-            .map_or(true, |x| x > image.width())
-            || crop[1]
-                .checked_add(crop[3])
-                .map_or(true, |y| y > image.height())
-        {
+        if !crop_fits(crop, &image) {
             bail!(
                 "crop is outside combination {} output ({}x{})",
                 i + 1,
@@ -218,8 +235,9 @@ pub fn run(cfg: &Config, registry: &ProfileRegistry, args: BenchmarkArgs) -> Res
                 image.height()
             );
         }
-        let x = (i as u32 % columns) * tile_width;
-        let y = (i as u32 / columns) * tile_height;
+        let tile = i as u32 + 1;
+        let x = (tile % columns) * tile_width;
+        let y = (tile / columns) * tile_height;
         let label = format!(
             "#{} {} | {:.3} ms",
             i + 1,
