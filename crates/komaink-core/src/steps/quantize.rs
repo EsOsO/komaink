@@ -7,6 +7,7 @@ use crate::Result;
 
 pub const INFO: StepInfo = StepInfo {
     name: "quantize",
+    geometry: false,
     summary:
         "Reduce gray levels to what the panel can display (smaller files, no banding surprises)",
     params: &[
@@ -22,6 +23,7 @@ pub const INFO: StepInfo = StepInfo {
 
 pub const DITHER_INFO: StepInfo = StepInfo {
     name: "dither",
+    geometry: false,
     summary: "Same as `quantize` but with Floyd-Steinberg dithering enabled by default",
     params: &[
         param(

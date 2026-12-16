@@ -7,6 +7,7 @@ use crate::Result;
 
 pub const INFO: StepInfo = StepInfo {
     name: "sharpen",
+    geometry: false,
     summary: "Unsharp mask sharpening (restores crispness after downscaling)",
     params: &[
         param(

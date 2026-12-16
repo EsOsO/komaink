@@ -7,6 +7,7 @@ use crate::Result;
 
 pub const INFO: StepInfo = StepInfo {
     name: "levels",
+    geometry: false,
     summary: "Auto-levels (histogram stretch), gamma and contrast correction",
     params: &[
         param(

@@ -7,6 +7,7 @@ use crate::Result;
 
 pub const INFO: StepInfo = StepInfo {
     name: "autocrop",
+    geometry: true,
     summary: "Remove uniform white/black margins around the page",
     params: &[
         param(

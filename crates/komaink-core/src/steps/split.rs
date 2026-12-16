@@ -7,6 +7,7 @@ use crate::Result;
 
 pub const INFO: StepInfo = StepInfo {
     name: "split",
+    geometry: true,
     summary: "Detect double-page spreads (landscape pages) and split, rotate or keep them",
     params: &[
         param(

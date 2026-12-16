@@ -5,6 +5,7 @@ mod params;
 pub use params::Params;
 
 use serde::{Deserialize, Serialize};
+use std::time::{Duration, Instant};
 use toml::{Table, Value};
 
 use crate::page::{Page, PageContext};
@@ -254,17 +255,53 @@ pub fn parse_pipeline_arg(arg: &str) -> PipelineOverride {
 
 /// An executable pipeline built from a [`PipelineSpec`].
 pub struct Pipeline {
-    steps: Vec<Box<dyn Step>>,
+    steps: Vec<(usize, Box<dyn Step>)>,
+}
+
+/// A snapshot after an enabled step, or the source when `spec_index` is None.
+pub struct TraceStage {
+    pub spec_index: Option<usize>,
+    pub pages: Vec<Page>,
+    /// The input page index for each output page.
+    pub parents: Vec<usize>,
+    pub elapsed: Duration,
+}
+
+pub struct PipelineTrace {
+    pub stages: Vec<TraceStage>,
+}
+
+impl PipelineTrace {
+    /// Indices of the ancestors of a zero-based final output page.
+    pub fn lineage(&self, part: usize) -> Result<Vec<usize>> {
+        let last = self.stages.last().expect("trace includes source");
+        if part >= last.pages.len() {
+            return Err(Error::Pipeline(format!(
+                "part {} does not exist (pipeline produced {} images)",
+                part + 1,
+                last.pages.len()
+            )));
+        }
+        let mut indices = vec![0; self.stages.len()];
+        let mut current = part;
+        for i in (0..self.stages.len()).rev() {
+            indices[i] = current;
+            if i > 0 {
+                current = self.stages[i].parents[current];
+            }
+        }
+        Ok(indices)
+    }
 }
 
 impl Pipeline {
     /// Builds enabled steps; disabled steps are still validated.
     pub fn build(spec: &PipelineSpec) -> Result<Self> {
         let mut steps = Vec::new();
-        for s in &spec.step {
+        for (index, s) in spec.step.iter().enumerate() {
             let step = crate::steps::build_step(s)?;
             if s.enabled {
-                steps.push(step);
+                steps.push((index, step));
             }
         }
         Ok(Self { steps })
@@ -272,7 +309,7 @@ impl Pipeline {
 
     pub fn run(&self, page: Page, ctx: &PageContext) -> Result<Vec<Page>> {
         let mut pages = vec![page];
-        for step in &self.steps {
+        for (_, step) in &self.steps {
             let mut next = Vec::with_capacity(pages.len());
             for p in pages {
                 next.extend(step.apply(p, ctx)?);
@@ -283,13 +320,49 @@ impl Pipeline {
     }
 
     pub fn step_names(&self) -> Vec<&'static str> {
-        self.steps.iter().map(|s| s.name()).collect()
+        self.steps.iter().map(|(_, s)| s.name()).collect()
+    }
+
+    /// Runs every enabled step and records the output and page lineage.
+    pub fn run_traced(&self, page: Page, ctx: &PageContext) -> Result<PipelineTrace> {
+        let mut stages = vec![TraceStage {
+            spec_index: None,
+            pages: vec![page],
+            parents: Vec::new(),
+            elapsed: Duration::ZERO,
+        }];
+        for (index, step) in &self.steps {
+            let start = Instant::now();
+            let mut next = Vec::new();
+            let mut parents = Vec::new();
+            for (parent, page) in stages
+                .last()
+                .expect("trace includes source")
+                .pages
+                .iter()
+                .enumerate()
+            {
+                let produced = step.apply(page.clone(), ctx)?;
+                parents.extend(std::iter::repeat(parent).take(produced.len()));
+                next.extend(produced);
+            }
+            stages.push(TraceStage {
+                spec_index: Some(*index),
+                pages: next,
+                parents,
+                elapsed: start.elapsed(),
+            });
+        }
+        Ok(PipelineTrace { stages })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::page::ReadingDirection;
+    use crate::profile::ProfileRegistry;
+    use image::{DynamicImage, Rgb, RgbImage};
 
     fn spec() -> PipelineSpec {
         PipelineSpec {
@@ -348,5 +421,77 @@ mod tests {
         };
         let err = Pipeline::build(&bad).err().unwrap().to_string();
         assert!(err.contains("sigmaa"), "{err}");
+    }
+
+    #[test]
+    fn trace_tracks_split_ancestors_and_matches_normal_execution() {
+        let registry = ProfileRegistry::builtin();
+        let profile = registry.get("kobo-sage").unwrap();
+        let ctx = PageContext {
+            profile,
+            direction: ReadingDirection::Ltr,
+            index: 0,
+            total: 1,
+        };
+        let spec = PipelineSpec {
+            step: vec![
+                StepSpec::new("split"),
+                StepSpec::new("denoise").disabled(),
+                StepSpec::new("levels").with("auto", false),
+            ],
+        };
+        let image = DynamicImage::ImageRgb8(RgbImage::from_fn(20, 10, |x, _| {
+            if x < 10 {
+                Rgb([20, 20, 20])
+            } else {
+                Rgb([200, 200, 200])
+            }
+        }));
+        let pipeline = Pipeline::build(&spec).unwrap();
+        let trace = pipeline.run_traced(Page::new(image.clone()), &ctx).unwrap();
+        assert_eq!(
+            trace
+                .stages
+                .iter()
+                .map(|s| s.spec_index)
+                .collect::<Vec<_>>(),
+            vec![None, Some(0), Some(2)]
+        );
+        assert_eq!(trace.lineage(1).unwrap(), vec![0, 1, 1]);
+        let result = pipeline.run(Page::new(image), &ctx).unwrap();
+        assert_eq!(
+            trace.stages[2].pages[1].image.to_rgb8(),
+            result[1].image.to_rgb8()
+        );
+        assert_ne!(result[0].image.to_rgb8(), result[1].image.to_rgb8());
+        assert!(trace.lineage(2).is_err());
+    }
+
+    #[test]
+    fn trace_reports_empty_output() {
+        struct DropPage;
+        impl Step for DropPage {
+            fn name(&self) -> &'static str {
+                "drop"
+            }
+            fn apply(&self, _: Page, _: &PageContext) -> Result<Vec<Page>> {
+                Ok(Vec::new())
+            }
+        }
+        let registry = ProfileRegistry::builtin();
+        let ctx = PageContext {
+            profile: registry.get("kobo-sage").unwrap(),
+            direction: ReadingDirection::Rtl,
+            index: 0,
+            total: 1,
+        };
+        let pipeline = Pipeline {
+            steps: vec![(0, Box::new(DropPage))],
+        };
+        let trace = pipeline
+            .run_traced(Page::new(DynamicImage::new_rgb8(1, 1)), &ctx)
+            .unwrap();
+        assert!(trace.stages[1].pages.is_empty());
+        assert!(trace.lineage(0).is_err());
     }
 }

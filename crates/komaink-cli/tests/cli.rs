@@ -3,6 +3,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
+use base64::{engine::general_purpose::STANDARD, Engine};
 use image::{DynamicImage, GrayImage, Luma, RgbImage};
 use predicates::prelude::*;
 use zip::write::SimpleFileOptions;
@@ -206,6 +207,162 @@ fn benchmark_rejects_bad_variants_and_crops_without_output() {
             .failure()
             .stderr(predicate::str::contains(error));
         assert!(!env.p("comparison.png").exists());
+    }
+}
+
+#[test]
+fn benchmark_stages_tracks_variants_and_split_parts() {
+    let env = Env::new();
+    make_cbz(&env.p("vol.cbz"));
+    let sheet = env.p("stages.png");
+    let html = env.p("stages.html");
+    komaink(env.dir.path())
+        .args([
+            "benchmark",
+            "--stages",
+            "--page",
+            "3",
+            "--part",
+            "2",
+            "-p",
+            "kobo-sage",
+            "--width",
+            "400",
+            "--height",
+            "600",
+            "--pipeline",
+            "split,levels,resize,sharpen",
+            "--set",
+            "levels.auto=false",
+            "--vary",
+            "levels.gamma=1.0,2.0",
+            "--crop",
+            "100,100,60,60",
+            "--html",
+        ])
+        .arg(&html)
+        .arg("-o")
+        .arg(&sheet)
+        .arg(env.p("vol.cbz"))
+        .write_stdin("0\n")
+        .assert()
+        .success();
+    let image = image::open(&sheet).unwrap();
+    assert_eq!(image.width(), 384 * 6);
+    let report = std::fs::read_to_string(html).unwrap();
+    assert!(report.contains("Diff vs variant #1"));
+    assert!(report.contains("Diff vs previous stage"));
+    assert!(report.contains("gamma=2.0*"));
+    assert!(report.contains("Mean luma difference:"));
+    assert!(report.contains("full page"));
+    let cells: Vec<&str> = report.split("<td>").skip(1).collect();
+    assert_eq!(cells.len(), 12);
+    let image_at = |cell: &str| {
+        let data = cell
+            .split("data:image/png;base64,")
+            .nth(1)
+            .unwrap()
+            .split('"')
+            .next()
+            .unwrap();
+        image::load_from_memory(&STANDARD.decode(data).unwrap())
+            .unwrap()
+            .to_rgb8()
+    };
+    assert!(image_at(cells[0]) == image_at(cells[6]));
+    assert!(image_at(cells[1]) == image_at(cells[7]));
+    assert!(image_at(cells[2]) != image_at(cells[8]));
+    assert!(image_at(cells[5]) != image_at(cells[11]));
+    let source = image_at(cells[0]);
+    assert_eq!((source.width(), source.height()), (800, 600));
+}
+
+#[test]
+fn benchmark_stages_aligns_disabled_steps_and_checks_arguments() {
+    let env = Env::new();
+    make_cbz(&env.p("vol.cbz"));
+    let html = env.p("stages.html");
+    komaink(env.dir.path())
+        .args([
+            "benchmark",
+            "--stages",
+            "-p",
+            "kobo-sage",
+            "--pipeline",
+            "levels,sharpen",
+            "--vary",
+            "levels.enabled=true,false",
+            "--crop",
+            "0,0,40,40",
+            "--html",
+        ])
+        .arg(&html)
+        .arg("-o")
+        .arg(env.p("stages.png"))
+        .arg(env.p("vol.cbz"))
+        .write_stdin("0\n")
+        .assert()
+        .success();
+    let report = std::fs::read_to_string(html).unwrap();
+    assert!(report.contains("levels (disabled)"));
+    assert!(report.contains("enabled=false*"));
+    assert_eq!(report.matches("<td>").count(), 8);
+
+    komaink(env.dir.path())
+        .args([
+            "benchmark",
+            "--pipeline",
+            "levels",
+            "--vary",
+            "levels.gamma=1.0",
+            "--crop",
+            "0,0,40,40",
+            "--html",
+        ])
+        .arg(env.p("unused.html"))
+        .arg("-o")
+        .arg(env.p("unused.png"))
+        .arg(env.p("vol.cbz"))
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("--stages"));
+    assert!(!env.p("unused.png").exists());
+}
+
+#[test]
+fn benchmark_stages_rejects_missing_part_and_crop_without_output() {
+    let env = Env::new();
+    make_cbz(&env.p("vol.cbz"));
+    for (part, crop, message) in [
+        ("2", "0,0,40,40", "part 2 does not exist"),
+        ("1", "390,590,40,40", "crop is outside"),
+    ] {
+        komaink(env.dir.path())
+            .args([
+                "benchmark",
+                "--stages",
+                "-p",
+                "kobo-sage",
+                "--pipeline",
+                "levels",
+                "--vary",
+                "levels.gamma=1.0",
+                "--part",
+                part,
+                "--crop",
+                crop,
+                "--html",
+            ])
+            .arg(env.p("bad.html"))
+            .arg("-o")
+            .arg(env.p("bad.png"))
+            .arg(env.p("vol.cbz"))
+            .write_stdin("0\n")
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains(message));
+        assert!(!env.p("bad.png").exists());
+        assert!(!env.p("bad.html").exists());
     }
 }
 

@@ -19,6 +19,7 @@ const TILE_OVERLAP: u32 = 16;
 
 pub const INFO: StepInfo = StepInfo {
     name: "upscale-ai",
+    geometry: true,
     summary: "Upscale manga art with an ONNX model (disabled by default)",
     params: &[param(
         "model",

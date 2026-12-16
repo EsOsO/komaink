@@ -8,6 +8,7 @@ use crate::Result;
 
 pub const INFO: StepInfo = StepInfo {
     name: "resize",
+    geometry: true,
     summary: "Scale the page to the device resolution (keeping aspect ratio)",
     params: &[
         param(

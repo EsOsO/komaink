@@ -19,6 +19,9 @@ use komaink_core::profile::ProfileRegistry;
 use crate::args::BenchmarkArgs;
 use crate::config::{resolve_options, Config};
 
+#[path = "benchmark_stages.rs"]
+mod stages;
+
 const MAX_VARIANTS: usize = 256;
 const MAX_PIXELS: u64 = 100_000_000;
 
@@ -127,7 +130,7 @@ fn prompt(message: &str) -> Result<String> {
 pub fn run(cfg: &Config, registry: &ProfileRegistry, args: BenchmarkArgs) -> Result<ExitCode> {
     let opts = resolve_options(cfg, registry, &args.process)?;
     let crop = crop_rect(&args.crop)?;
-    if args.columns == 0 || args.part == 0 {
+    if (!args.stages && args.columns == 0) || args.part == 0 {
         bail!("--columns and --part must be greater than zero");
     }
     if !args
@@ -165,129 +168,133 @@ pub fn run(cfg: &Config, registry: &ProfileRegistry, args: BenchmarkArgs) -> Res
         index: args.page - 1,
         total: loaded.pages.len(),
     };
-    let mut resize = opts
-        .pipeline
-        .step
-        .iter()
-        .find(|step| step.name == "resize")
-        .cloned()
-        .unwrap_or_else(|| StepSpec::new("resize"));
-    resize.enabled = true;
-    let reference_pipeline = Pipeline::build(&PipelineSpec { step: vec![resize] })?;
-    let source_image = image::load_from_memory(&raw.data).context("decoding source page")?;
-    let original = reference_pipeline
-        .run(Page::new(source_image), &ctx)?
-        .into_iter()
-        .next()
-        .context("resize produced no original page")?
-        .image;
-    if !crop_fits(crop, &original) {
-        bail!(
-            "crop is outside the resized original page ({}x{})",
-            original.width(),
-            original.height()
-        );
-    }
-
-    let tile_width = crop[2].max(384);
-    let text_width = (tile_width / 8) as usize;
-    let header_lines = variants
-        .iter()
-        .enumerate()
-        .map(|(i, v)| {
-            lines(
-                &format!("#{} {} | 000000000000000000000000.000 ms", i + 1, v.label),
-                text_width,
-            )
-            .len()
-        })
-        .max()
-        .unwrap_or(1);
-    let header = u32::try_from(header_lines)?
-        .checked_mul(10)
-        .context("label too long")?
-        + 8;
-    let tile_height = crop[3].checked_add(header).context("crop too large")?;
-    let tile_count = variants.len() as u32 + 1;
-    let columns = args.columns.min(tile_count);
-    let rows = tile_count.div_ceil(columns);
-    let width = tile_width.checked_mul(columns).context("image too wide")?;
-    let height = tile_height.checked_mul(rows).context("image too tall")?;
-    if u64::from(width) * u64::from(height) > MAX_PIXELS {
-        bail!("comparison image exceeds {MAX_PIXELS} pixels; use a smaller crop or grid");
-    }
-    let mut sheet = RgbImage::from_pixel(width, height, Rgb([255, 255, 255]));
-    draw_text(&mut sheet, "Original (resized)", 0, 4);
-    let fragment = original
-        .crop_imm(crop[0], crop[1], crop[2], crop[3])
-        .to_rgb8();
-    imageops::replace(&mut sheet, &fragment, 0, i64::from(header));
-    for (i, variant) in variants.iter().enumerate() {
-        let pipeline = Pipeline::build(&variant.pipeline)
-            .with_context(|| format!("invalid combination: {}", variant.label))?;
-        let start = Instant::now();
-        let image = image::load_from_memory(&raw.data).context("decoding source page")?;
-        let pages = pipeline.run(Page::new(image), &ctx)?;
-        let encoded = pages
+    if args.stages {
+        stages::write(&args, &variants, &raw.data, &ctx, &opts.encode, crop)?;
+    } else {
+        let mut resize = opts
+            .pipeline
+            .step
             .iter()
-            .map(|p| encode(&p.image, &opts.encode))
-            .collect::<komaink_core::Result<Vec<_>>>()?;
-        let elapsed = start.elapsed();
-        let part = encoded.get(args.part - 1).with_context(|| {
-            format!(
-                "combination {} produced {} images; part {} does not exist",
-                i + 1,
-                encoded.len(),
-                args.part
-            )
-        })?;
-        let image = image::load_from_memory(&part.bytes).context("decoding processed image")?;
-        if !crop_fits(crop, &image) {
+            .find(|step| step.name == "resize")
+            .cloned()
+            .unwrap_or_else(|| StepSpec::new("resize"));
+        resize.enabled = true;
+        let reference_pipeline = Pipeline::build(&PipelineSpec { step: vec![resize] })?;
+        let source_image = image::load_from_memory(&raw.data).context("decoding source page")?;
+        let original = reference_pipeline
+            .run(Page::new(source_image), &ctx)?
+            .into_iter()
+            .next()
+            .context("resize produced no original page")?
+            .image;
+        if !crop_fits(crop, &original) {
             bail!(
-                "crop is outside combination {} output ({}x{})",
-                i + 1,
-                image.width(),
-                image.height()
+                "crop is outside the resized original page ({}x{})",
+                original.width(),
+                original.height()
             );
         }
-        let tile = i as u32 + 1;
-        let x = (tile % columns) * tile_width;
-        let y = (tile / columns) * tile_height;
-        let label = format!(
-            "#{} {} | {:.3} ms",
-            i + 1,
-            variant.label,
-            elapsed.as_secs_f64() * 1000.0
-        );
-        for (line, text) in lines(&label, text_width).iter().enumerate() {
-            draw_text(&mut sheet, text, x, y + 4 + line as u32 * 10);
+
+        let tile_width = crop[2].max(384);
+        let text_width = (tile_width / 8) as usize;
+        let header_lines = variants
+            .iter()
+            .enumerate()
+            .map(|(i, v)| {
+                lines(
+                    &format!("#{} {} | 000000000000000000000000.000 ms", i + 1, v.label),
+                    text_width,
+                )
+                .len()
+            })
+            .max()
+            .unwrap_or(1);
+        let header = u32::try_from(header_lines)?
+            .checked_mul(10)
+            .context("label too long")?
+            + 8;
+        let tile_height = crop[3].checked_add(header).context("crop too large")?;
+        let tile_count = variants.len() as u32 + 1;
+        let columns = args.columns.min(tile_count);
+        let rows = tile_count.div_ceil(columns);
+        let width = tile_width.checked_mul(columns).context("image too wide")?;
+        let height = tile_height.checked_mul(rows).context("image too tall")?;
+        if u64::from(width) * u64::from(height) > MAX_PIXELS {
+            bail!("comparison image exceeds {MAX_PIXELS} pixels; use a smaller crop or grid");
         }
-        let fragment = image.crop_imm(crop[0], crop[1], crop[2], crop[3]).to_rgb8();
-        imageops::replace(&mut sheet, &fragment, i64::from(x), i64::from(y + header));
-        println!(
-            "#{} {} | {:.3} ms",
-            i + 1,
-            variant.label,
-            elapsed.as_secs_f64() * 1000.0
-        );
+        let mut sheet = RgbImage::from_pixel(width, height, Rgb([255, 255, 255]));
+        draw_text(&mut sheet, "Original (resized)", 0, 4);
+        let fragment = original
+            .crop_imm(crop[0], crop[1], crop[2], crop[3])
+            .to_rgb8();
+        imageops::replace(&mut sheet, &fragment, 0, i64::from(header));
+        for (i, variant) in variants.iter().enumerate() {
+            let pipeline = Pipeline::build(&variant.pipeline)
+                .with_context(|| format!("invalid combination: {}", variant.label))?;
+            let start = Instant::now();
+            let image = image::load_from_memory(&raw.data).context("decoding source page")?;
+            let pages = pipeline.run(Page::new(image), &ctx)?;
+            let encoded = pages
+                .iter()
+                .map(|p| encode(&p.image, &opts.encode))
+                .collect::<komaink_core::Result<Vec<_>>>()?;
+            let elapsed = start.elapsed();
+            let part = encoded.get(args.part - 1).with_context(|| {
+                format!(
+                    "combination {} produced {} images; part {} does not exist",
+                    i + 1,
+                    encoded.len(),
+                    args.part
+                )
+            })?;
+            let image = image::load_from_memory(&part.bytes).context("decoding processed image")?;
+            if !crop_fits(crop, &image) {
+                bail!(
+                    "crop is outside combination {} output ({}x{})",
+                    i + 1,
+                    image.width(),
+                    image.height()
+                );
+            }
+            let tile = i as u32 + 1;
+            let x = (tile % columns) * tile_width;
+            let y = (tile / columns) * tile_height;
+            let label = format!(
+                "#{} {} | {:.3} ms",
+                i + 1,
+                variant.label,
+                elapsed.as_secs_f64() * 1000.0
+            );
+            for (line, text) in lines(&label, text_width).iter().enumerate() {
+                draw_text(&mut sheet, text, x, y + 4 + line as u32 * 10);
+            }
+            let fragment = image.crop_imm(crop[0], crop[1], crop[2], crop[3]).to_rgb8();
+            imageops::replace(&mut sheet, &fragment, i64::from(x), i64::from(y + header));
+            println!(
+                "#{} {} | {:.3} ms",
+                i + 1,
+                variant.label,
+                elapsed.as_secs_f64() * 1000.0
+            );
+        }
+        let file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&args.output)
+            .with_context(|| {
+                format!(
+                    "creating {} (existing files are not overwritten)",
+                    args.output.display()
+                )
+            })?;
+        let mut writer = io::BufWriter::new(file);
+        DynamicImage::ImageRgb8(sheet)
+            .write_to(&mut writer, image::ImageFormat::Png)
+            .with_context(|| format!("writing {}", args.output.display()))?;
+        writer
+            .flush()
+            .with_context(|| format!("writing {}", args.output.display()))?;
     }
-    let file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&args.output)
-        .with_context(|| {
-            format!(
-                "creating {} (existing files are not overwritten)",
-                args.output.display()
-            )
-        })?;
-    let mut writer = io::BufWriter::new(file);
-    DynamicImage::ImageRgb8(sheet)
-        .write_to(&mut writer, image::ImageFormat::Png)
-        .with_context(|| format!("writing {}", args.output.display()))?;
-    writer
-        .flush()
-        .with_context(|| format!("writing {}", args.output.display()))?;
     println!("Comparison written to {}", args.output.display());
     println!("Open the image before selecting a result. Enter 0 to skip saving.");
     let selected = prompt("Result number: ")?;

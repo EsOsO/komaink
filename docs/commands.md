@@ -170,6 +170,43 @@ effective image format, quality and direction as defaults. A global
 `--no-user-config` if necessary. Neither the PNG nor the config file
 overwrites an existing file.
 
+### Compare pipeline stages
+
+```sh
+komaink benchmark vol.cbz -p kobo-sage --page 5 \
+  --vary levels.gamma=1.0,1.5,2.0 --crop 100,200,400,400 \
+  --stages --html stages.html -o stages.png
+```
+
+`--stages` makes a PNG with one row per parameter combination and one
+column for the source, each step enabled in at least one combination, and
+the encoded output. A disabled step passes the image through. Labels show
+the parameters, image dimensions, and step time; `*` marks a parameter that
+differs from combination #1. Defaults shown as `<profile>` depend on the
+selected profile. The time covers the step for all its input pages and
+includes the copies needed to record the trace. `--columns` has no effect
+in this mode.
+
+The selected `--part` follows its ancestors back through split steps.
+Every combination must produce that part. The crop uses final-output pixel
+coordinates after the last enabled geometry step (`split`, `autocrop`,
+`resize`, or `upscale-ai`). Earlier stages show the full page scaled to fit
+the tile. The crop must fit every cropped stage. If combinations change
+geometry, equal coordinates can show different content.
+
+`--html` requires `--stages` and writes a self-contained HTML report. Its
+view selector shows the images, differences from combination #1 at the same
+stage, or differences from the previous stage. Click an image to enlarge it.
+Differences are absolute 8-bit luma differences on the unscaled shown region;
+red is amplified four times, and the report gives the mean difference and
+percentage of pixels with a nonzero difference. If dimensions or crop
+regions differ, no difference is shown. Difference metrics do not indicate
+whether pixels correspond to the same source content. The HTML images are
+reduced to at most 1200 pixels on each side, but the metrics use the original
+region. The PNG and HTML do not include disabled steps that are disabled in
+every combination. The report retains at most 100 million stage pixels and
+does not overwrite existing files.
+
 ## profiles
 
 ```sh

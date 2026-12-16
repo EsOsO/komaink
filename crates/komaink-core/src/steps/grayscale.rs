@@ -7,6 +7,7 @@ use crate::Result;
 
 pub const INFO: StepInfo = StepInfo {
     name: "grayscale",
+    geometry: false,
     summary: "Convert pages to grayscale (always on B/W devices, only gray-looking pages on color ones)",
     params: &[
         param("mode", "auto", "auto (B/W profile or page detected as gray) | always | detect (only gray-looking pages)"),

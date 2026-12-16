@@ -62,6 +62,9 @@ deliberately want both operations.
 `enabled` defaults to `true` for every individual step. Defaults below
 are for an individual step, unless marked as profile-dependent. Use
 `komaink steps show <name>` for the installed version.
+The output also identifies geometry-changing steps. Stage comparisons use
+this information to decide where to apply the output crop; see
+[`benchmark --stages`](commands.md#compare-pipeline-stages).
 
 ### split
 

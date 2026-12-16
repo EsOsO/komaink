@@ -10,6 +10,18 @@ komaink preview volume.cbz -o preview.png -p kobo-sage --page 5 \
 Open the image and compare it with other settings. The actual extension
 depends on the output format; a spread can produce multiple files.
 
+To see how a parameter affects later steps, make a stage comparison:
+
+```sh
+komaink benchmark volume.cbz -p kobo-sage --page 5 \
+  --vary levels.gamma=1.0,1.4 --crop 100,200,300,300 \
+  --stages --html stages.html -o stages.png
+```
+
+Open the HTML report and select a difference view. See the
+[benchmark reference](commands.md#compare-pipeline-stages) for crop and
+comparison limits.
+
 ## Preserve spreads or margins
 
 ```sh

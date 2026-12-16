@@ -28,6 +28,8 @@ pub struct ParamInfo {
 pub struct StepInfo {
     pub name: &'static str,
     pub summary: &'static str,
+    /// Whether this step can change the image geometry or page count.
+    pub geometry: bool,
     pub params: &'static [ParamInfo],
 }
 

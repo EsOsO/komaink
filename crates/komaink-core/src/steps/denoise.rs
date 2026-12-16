@@ -7,6 +7,7 @@ use crate::Result;
 
 pub const INFO: StepInfo = StepInfo {
     name: "denoise",
+    geometry: false,
     summary: "Median filter removing JPEG artifacts and scan noise (disabled by default)",
     params: &[param(
         "radius",

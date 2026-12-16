@@ -105,7 +105,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     let Some(s) = step_info(&name) else {
                         bail!("unknown step '{name}' (see `komaink steps list`)");
                     };
-                    println!("{} - {}\n\nParameters:", s.name, s.summary);
+                    println!("{} - {}", s.name, s.summary);
+                    println!(
+                        "\nGeometry-changing: {}\n\nParameters:",
+                        if s.geometry { "yes" } else { "no" }
+                    );
                     println!("  {:<12} {:<16} DESCRIPTION", "NAME", "DEFAULT");
                     println!(
                         "  {:<12} {:<16} set to false to skip the step",
