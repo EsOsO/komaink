@@ -11,6 +11,7 @@ use image::{imageops, DynamicImage, Rgb, RgbImage};
 use komaink_core::archive::VolumeSource;
 use komaink_core::discover::discover;
 use komaink_core::encode::encode;
+use komaink_core::job::ConvertOptions;
 use komaink_core::metadata::{infer_from_filename, resolve_direction, ComicInfo};
 use komaink_core::page::{Page, PageContext};
 use komaink_core::pipeline::{parse_set_arg, Pipeline, PipelineOverride, PipelineSpec, StepSpec};
@@ -168,18 +169,43 @@ fn prompt(message: &str) -> Result<String> {
     Ok(answer.trim().to_owned())
 }
 
+fn profile_config(opts: &ConvertOptions, variant: &Variant, id: &str) -> Result<String> {
+    let mut profile = opts.profile.clone();
+    profile.id = id.to_owned();
+    profile.name = id.to_owned();
+    profile.pipeline = Some(variant.pipeline.clone());
+    let mut root: toml::Table = toml::from_str(&crate::profile_toml(&profile)?)?;
+    let mut defaults = toml::Table::new();
+    defaults.insert("profile".into(), id.into());
+    defaults.insert("format".into(), toml::Value::try_from(opts.encode.format)?);
+    defaults.insert("quality".into(), i64::from(opts.encode.quality).into());
+    defaults.insert("direction".into(), toml::Value::try_from(opts.direction)?);
+    root.insert("defaults".into(), defaults.into());
+    Ok(toml::to_string_pretty(&root)?)
+}
+
 pub fn run(cfg: &Config, registry: &ProfileRegistry, args: BenchmarkArgs) -> Result<ExitCode> {
     let opts = resolve_options(cfg, registry, &args.process)?;
     let crop = crop_rect(&args.crop)?;
     if (!args.stages && args.columns == 0) || args.part == 0 {
         bail!("--columns and --part must be greater than zero");
     }
-    if !args
-        .output
+    let output = if args.stages {
+        args.html.as_ref().or(args.output.as_ref())
+    } else {
+        args.output.as_ref()
+    }
+    .context("an output path is required")?;
+    let extension = if args.stages { "html" } else { "png" };
+    if !output
         .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
     {
-        bail!("benchmark output must have a .png extension");
+        bail!("benchmark output must have a .{extension} extension");
+    }
+    if args.stages && args.html.is_some() && args.output.as_ref().is_some_and(|path| path != output)
+    {
+        eprintln!("Note: --html selects the report path; --output is ignored in stage mode.");
     }
     let variants = if args.stages {
         stage_variants(&opts.pipeline, &args.vary)?
@@ -214,7 +240,21 @@ pub fn run(cfg: &Config, registry: &ProfileRegistry, args: BenchmarkArgs) -> Res
         total: loaded.pages.len(),
     };
     if args.stages {
-        stages::write(&args, &variants, &raw.data, &ctx, &opts.encode, crop)?;
+        stages::write(
+            &args,
+            &variants,
+            &raw.data,
+            &ctx,
+            stages::ReportOptions {
+                opts: &opts,
+                registry,
+                cfg,
+                output,
+                crop,
+            },
+        )?;
+        println!("HTML report written to {}", output.display());
+        return Ok(ExitCode::SUCCESS);
     } else {
         let mut resize = opts
             .pipeline
@@ -325,22 +365,22 @@ pub fn run(cfg: &Config, registry: &ProfileRegistry, args: BenchmarkArgs) -> Res
         let file = OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(&args.output)
+            .open(output)
             .with_context(|| {
                 format!(
                     "creating {} (existing files are not overwritten)",
-                    args.output.display()
+                    output.display()
                 )
             })?;
         let mut writer = io::BufWriter::new(file);
         DynamicImage::ImageRgb8(sheet)
             .write_to(&mut writer, image::ImageFormat::Png)
-            .with_context(|| format!("writing {}", args.output.display()))?;
+            .with_context(|| format!("writing {}", output.display()))?;
         writer
             .flush()
-            .with_context(|| format!("writing {}", args.output.display()))?;
+            .with_context(|| format!("writing {}", output.display()))?;
     }
-    println!("Comparison written to {}", args.output.display());
+    println!("Comparison written to {}", output.display());
     println!("Open the image before selecting a result. Enter 0 to skip saving.");
     let selected = prompt("Result number: ")?;
     if selected.is_empty() || selected == "0" {
@@ -367,18 +407,7 @@ pub fn run(cfg: &Config, registry: &ProfileRegistry, args: BenchmarkArgs) -> Res
     if path.is_empty() {
         bail!("config file path is empty");
     }
-    let mut profile = opts.profile.clone();
-    profile.id = id.clone();
-    profile.name = id.clone();
-    profile.pipeline = Some(variant.pipeline.clone());
-    let mut root: toml::Table = toml::from_str(&crate::profile_toml(&profile)?)?;
-    let mut defaults = toml::Table::new();
-    defaults.insert("profile".into(), id.into());
-    defaults.insert("format".into(), toml::Value::try_from(opts.encode.format)?);
-    defaults.insert("quality".into(), i64::from(opts.encode.quality).into());
-    defaults.insert("direction".into(), toml::Value::try_from(opts.direction)?);
-    root.insert("defaults".into(), defaults.into());
-    let text = toml::to_string_pretty(&root)?;
+    let text = profile_config(&opts, variant, &id)?;
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)

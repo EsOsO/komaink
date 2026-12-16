@@ -277,15 +277,15 @@ pub struct BenchmarkArgs {
     /// Maximum number of comparison columns
     #[arg(long, default_value_t = 3)]
     pub columns: u32,
-    /// Show each pipeline stage in a separate column (ignores --columns)
+    /// Create an interactive HTML report of each pipeline stage (ignores --columns)
     #[arg(long)]
     pub stages: bool,
-    /// Write a self-contained HTML stage report with difference views
+    /// HTML report path for --stages (alternative to --output)
     #[arg(long, requires = "stages", value_name = "FILE")]
     pub html: Option<PathBuf>,
-    /// Output PNG file; existing files are not overwritten
-    #[arg(short, long, value_name = "FILE")]
-    pub output: PathBuf,
+    /// Output PNG file, or HTML with --stages; existing files are not overwritten
+    #[arg(short, long, value_name = "FILE", required_unless_present = "html")]
+    pub output: Option<PathBuf>,
     #[command(flatten)]
     pub process: ProcessArgs,
 }

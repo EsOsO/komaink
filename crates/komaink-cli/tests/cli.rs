@@ -85,6 +85,17 @@ fn read_entry(cbz: &Path, name: &str) -> Vec<u8> {
     out
 }
 
+fn report_data(report: &str) -> serde_json::Value {
+    let data = report
+        .split("<script id=\"report-data\" type=\"application/json\">")
+        .nth(1)
+        .unwrap()
+        .split("</script>")
+        .next()
+        .unwrap();
+    serde_json::from_str(data).unwrap()
+}
+
 struct Env {
     dir: tempfile::TempDir,
 }
@@ -244,18 +255,17 @@ fn benchmark_stages_tracks_variants_and_split_parts() {
         .arg("-o")
         .arg(&sheet)
         .arg(env.p("vol.cbz"))
-        .write_stdin("0\n")
         .assert()
-        .success();
-    let image = image::open(&sheet).unwrap();
-    assert_eq!(image.width(), 384 * 6);
+        .success()
+        .stdout(predicate::str::contains("Result number").not());
+    assert!(!sheet.exists());
     let report = std::fs::read_to_string(html).unwrap();
     assert!(report.contains("Diff vs variant #1"));
     assert!(report.contains("Diff vs previous stage"));
     assert!(report.contains("gamma=2.0*"));
     assert!(report.contains("Mean luma difference:"));
     assert!(report.contains("full page"));
-    let cells: Vec<&str> = report.split("<td>").skip(1).collect();
+    let cells: Vec<&str> = report.split("<template id=").skip(1).collect();
     assert_eq!(cells.len(), 18);
     let image_at = |cell: &str| {
         let data = cell
@@ -282,7 +292,6 @@ fn benchmark_stages_adds_disabled_baseline_and_enables_varied_step() {
     let env = Env::new();
     make_cbz(&env.p("vol.cbz"));
     let html = env.p("stages.html");
-    let config = env.p("baseline.toml");
     komaink(env.dir.path())
         .args([
             "benchmark",
@@ -293,6 +302,10 @@ fn benchmark_stages_adds_disabled_baseline_and_enables_varied_step() {
             "400",
             "--height",
             "600",
+            "--format",
+            "webp",
+            "--direction",
+            "ltr",
             "--pipeline",
             "denoise,resize",
             "--no-step",
@@ -307,13 +320,12 @@ fn benchmark_stages_adds_disabled_baseline_and_enables_varied_step() {
         .arg("-o")
         .arg(env.p("stages.png"))
         .arg(env.p("vol.cbz"))
-        .write_stdin(format!("1\nbaseline-profile\n{}\n", config.display()))
         .assert()
         .success()
         .stdout(predicate::str::contains("#1 baseline: denoise disabled"))
         .stdout(predicate::str::contains("#4 denoise.radius=3"));
     let report = std::fs::read_to_string(html).unwrap();
-    let cells: Vec<&str> = report.split("<td>").skip(1).collect();
+    let cells: Vec<&str> = report.split("<template id=").skip(1).collect();
     assert_eq!(cells.len(), 16);
     assert!(cells[1].contains("denoise (disabled)"));
     assert!(cells[5].contains("enabled=true*"));
@@ -330,11 +342,43 @@ fn benchmark_stages_adds_disabled_baseline_and_enables_varied_step() {
             .to_rgb8()
     };
     assert!(pixels(cells[1]) != pixels(cells[5]));
-    let config: toml::Value = toml::from_str(&std::fs::read_to_string(config).unwrap()).unwrap();
+    let data = report_data(&report);
+    let text = data["profiles"][0]
+        .as_str()
+        .unwrap()
+        .replace(data["marker"].as_str().unwrap(), "baseline-profile");
+    let config: toml::Value = toml::from_str(&text).unwrap();
     assert_eq!(
         config["profiles"]["baseline-profile"]["pipeline"]["step"][0]["enabled"].as_bool(),
         Some(false)
     );
+    let selected = data["profiles"][2]
+        .as_str()
+        .unwrap()
+        .replace(data["marker"].as_str().unwrap(), "selected-profile");
+    let selected_config: toml::Value = toml::from_str(&selected).unwrap();
+    assert_eq!(selected_config["defaults"]["format"].as_str(), Some("webp"));
+    assert_eq!(
+        selected_config["defaults"]["direction"].as_str(),
+        Some("ltr")
+    );
+    assert_eq!(
+        selected_config["profiles"]["selected-profile"]["pipeline"]["step"][0]["radius"]
+            .as_integer(),
+        Some(2)
+    );
+    let path = env.p("selected.toml");
+    std::fs::write(&path, selected).unwrap();
+    komaink(env.dir.path())
+        .arg("--config")
+        .arg(path)
+        .args(["preview", "-o"])
+        .arg(env.p("selected.png"))
+        .arg(env.p("vol.cbz"))
+        .assert()
+        .success();
+    assert!(env.p("selected.webp").exists());
+    assert!(!env.p("stages.png").exists());
 }
 
 #[test]
@@ -364,14 +408,13 @@ fn benchmark_stages_allows_missing_baseline_part() {
         .arg("-o")
         .arg(env.p("split.png"))
         .arg(env.p("vol.cbz"))
-        .write_stdin("0\n")
         .assert()
         .success()
         .stdout(predicate::str::contains(
             "baseline: split disabled (unavailable: part 2 does not exist)",
         ));
     let report = std::fs::read_to_string(html).unwrap();
-    let cells: Vec<&str> = report.split("<td>").skip(1).collect();
+    let cells: Vec<&str> = report.split("<template id=").skip(1).collect();
     assert_eq!(cells.len(), 12);
     assert!(cells[0].contains("baseline unavailable: part 2 does not exist"));
     assert!(!cells[0].contains("data:image/png;base64,"));
@@ -405,14 +448,13 @@ fn benchmark_stages_allows_baseline_crop_outside_unresized_image() {
         .arg("-o")
         .arg(env.p("resize.png"))
         .arg(env.p("vol.cbz"))
-        .write_stdin("0\n")
         .assert()
         .success()
         .stdout(predicate::str::contains(
             "baseline: resize disabled (unavailable: crop is outside the baseline output)",
         ));
     let report = std::fs::read_to_string(html).unwrap();
-    let cells: Vec<&str> = report.split("<td>").skip(1).collect();
+    let cells: Vec<&str> = report.split("<template id=").skip(1).collect();
     assert_eq!(cells.len(), 9);
     assert!(cells[0].contains("baseline unavailable: crop is outside the baseline output"));
     assert!(cells[3].contains("data:image/png;base64,"));
@@ -441,13 +483,12 @@ fn benchmark_stages_aligns_disabled_steps_and_checks_arguments() {
         .arg("-o")
         .arg(env.p("stages.png"))
         .arg(env.p("vol.cbz"))
-        .write_stdin("0\n")
         .assert()
         .success();
     let report = std::fs::read_to_string(html).unwrap();
     assert!(report.contains("levels (disabled)"));
     assert!(report.contains("enabled=true*"));
-    assert_eq!(report.matches("<td>").count(), 12);
+    assert_eq!(report.matches("<template id=").count(), 12);
 
     komaink(env.dir.path())
         .args([
@@ -501,7 +542,6 @@ fn benchmark_stages_rejects_missing_part_and_crop_without_output() {
             .arg("-o")
             .arg(env.p("bad.png"))
             .arg(env.p("vol.cbz"))
-            .write_stdin("0\n")
             .assert()
             .failure()
             .stderr(predicate::str::contains(message));
@@ -538,17 +578,88 @@ fn benchmark_stages_handles_more_than_100_million_source_pixels() {
             "--html",
         ])
         .arg(env.p("stages.html"))
-        .arg("-o")
-        .arg(env.p("stages.png"))
         .arg(input)
-        .write_stdin("0\n")
         .assert()
         .success()
         .stdout(predicate::str::contains("#4 grayscale.tolerance=3"));
     let report = std::fs::read_to_string(env.p("stages.html")).unwrap();
-    assert_eq!(report.matches("<td>").count(), 28);
+    assert_eq!(report.matches("<template id=").count(), 28);
     assert!(report.contains("2600x2600"));
-    assert!(env.p("stages.png").is_file());
+    assert!(!env.p("stages.png").exists());
+}
+
+#[test]
+fn benchmark_stages_uses_html_output_without_overwriting_files() {
+    let env = Env::new();
+    make_cbz(&env.p("vol.cbz"));
+    let input = env.p("vol.cbz");
+    let html = env.p("report.html");
+    let run = |output: &Path| {
+        let mut cmd = komaink(env.dir.path());
+        cmd.args([
+            "benchmark",
+            "--stages",
+            "-p",
+            "kobo-sage",
+            "--pipeline",
+            "levels",
+            "--vary",
+            "levels.gamma=1,2",
+            "--crop",
+            "0,0,20,20",
+            "-o",
+        ])
+        .arg(output)
+        .arg(&input);
+        cmd
+    };
+    run(&html)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Result number").not());
+    let report = std::fs::read_to_string(&html).unwrap();
+    assert!(report.contains("id=\"reference-view\""));
+    assert!(report.contains("id=\"analysis-view\""));
+    assert!(report.contains("id=\"save-profile\""));
+    assert_eq!(
+        report_data(&report)["profiles"].as_array().unwrap().len(),
+        3
+    );
+    run(&html)
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("already exists"));
+    assert_eq!(std::fs::read_to_string(&html).unwrap(), report);
+    run(&env.p("wrong.png"))
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(".html extension"));
+    let old_png = env.p("old.png");
+    std::fs::write(&old_png, b"existing file").unwrap();
+    let legacy_html = env.p("legacy.html");
+    komaink(env.dir.path())
+        .args([
+            "benchmark",
+            "--stages",
+            "-p",
+            "kobo-sage",
+            "--pipeline",
+            "levels",
+            "--vary",
+            "levels.gamma=1",
+            "--crop",
+            "0,0,20,20",
+            "--html",
+        ])
+        .arg(&legacy_html)
+        .arg("-o")
+        .arg(&old_png)
+        .arg(&input)
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("--output is ignored"));
+    assert_eq!(std::fs::read(&old_png).unwrap(), b"existing file");
+    assert!(legacy_html.exists());
 }
 
 #[test]

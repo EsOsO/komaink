@@ -1,0 +1,21 @@
+body { font-family: sans-serif; margin: 1rem; color: #222; }
+h1 { margin: 0 0 .4rem; }
+.toolbar, .profile { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin: .75rem 0; }
+.comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.panel { min-width: 0; }
+.panel h2 { margin: .4rem 0; }
+.panel label { display: block; margin: .4rem 0; }
+select { max-width: 100%; }
+.viewport { height: 65vh; overflow: auto; background: #e8e8e8; border: 1px solid #999; }
+.viewport img { display: block; width: calc(100% * var(--zoom, 1)); max-width: none; }
+.viewport small { display: block; padding: .5rem; white-space: pre-wrap; background: white; }
+.viewport p { padding: .5rem; }
+.mode { display: none; }
+body[data-mode="image"] .mode.image,
+body[data-mode="baseline"] .mode.baseline,
+body[data-mode="previous"] .mode.previous { display: block; }
+.warning { color: #8a4b00; }
+#profile-status { margin: .5rem 0; }
+@media (max-width: 650px) {
+    .comparison { grid-template-columns: repeat(2, minmax(280px, 1fr)); overflow-x: auto; }
+}

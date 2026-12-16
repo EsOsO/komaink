@@ -175,20 +175,39 @@ overwrites an existing file.
 ```sh
 komaink benchmark vol.cbz -p kobo-sage --page 5 \
   --vary levels.gamma=1.0,1.5,2.0 --crop 100,200,400,400 \
-  --stages --html stages.html -o stages.png
+  --stages -o stages.html
 ```
 
-`--stages` makes a PNG with one row per parameter combination and one
-column for the source, each step enabled in at least one combination, and
-the encoded output. The first row is a baseline with all steps named by
+`--stages` writes only a self-contained HTML report and does not prompt in
+the terminal. `--html stages.html` can be used instead of `-o stages.html`.
+If both are supplied, `--html` selects the report path and `-o` is ignored;
+no PNG is written. Existing HTML files are not overwritten.
+
+Open the report in a browser to compare a reference and an analysis image
+side by side. Select the variant and stage for each image, link or unlink
+the stages and scrolling, and adjust zoom. The initial reference is the
+disabled baseline and the initial analysis is the first parameter
+combination. The view selector shows the images, differences from variant
+#1 at the same stage, or differences from the previous stage.
+
+Enter a new profile ID and select **Download analysis profile** to download
+the analysis variant as a TOML file. The complete pipeline is saved,
+regardless of the stage displayed. Run a later conversion with
+`--config <downloaded-file>`. The browser controls the download location
+and filename conflicts. The report checks profile IDs against the profiles
+loaded when it was generated. A global `[pipeline]` in another loaded
+config still overrides the downloaded profile pipeline; use
+`--no-user-config` if necessary.
+
+The report includes the source, each step enabled in at least one
+combination, and the encoded output. Variant #1 is a baseline with all steps named by
 `--vary` disabled. For example, `--vary denoise.radius=1,2,3` gives four
-rows: denoise disabled, then radius 1, 2, and 3. Other steps retain their
+variants: denoise disabled, then radius 1, 2, and 3. Other steps retain their
 settings. If several steps are varied, the baseline disables all of them.
 If a step name occurs more than once, `--vary` and the baseline affect its
 first occurrence only.
-In the other rows, varied steps are enabled even if the selected pipeline or
+In the other variants, varied steps are enabled even if the selected pipeline or
 `--no-step` disabled them, unless `--vary` sets their `enabled` parameter.
-The same row numbers are used when selecting a profile to save.
 
 A disabled step passes the image through. Labels show
 the parameters, image dimensions, and step time; `*` marks a parameter that
@@ -199,29 +218,24 @@ this mode.
 
 The selected `--part` follows its ancestors back through split steps.
 Every requested combination must produce that part. If the disabled
-baseline cannot produce it, or if the crop does not fit its output, its row
-and baseline differences show as unavailable; the other rows still work.
-The crop uses final-output pixel
-coordinates after the last enabled geometry step (`split`, `autocrop`,
+baseline cannot produce it, or if the crop does not fit its output, its
+images and baseline differences show as unavailable; the other variants
+still work. The crop uses final-output pixel coordinates after the last
+enabled geometry step (`split`, `autocrop`,
 `resize`, or `upscale-ai`). Earlier stages show the full page scaled to fit
 the tile. The crop must fit every cropped stage. If combinations change
 geometry, equal coordinates can show different content.
 
-`--html` requires `--stages` and writes a self-contained HTML report. Its
-view selector shows the images, differences from combination #1 at the same
-stage, or differences from the previous stage. Click an image to enlarge it.
 Differences are absolute 8-bit luma differences on the unscaled shown region;
 red is amplified four times, and the report gives the mean difference and
 percentage of pixels with a nonzero difference. If dimensions or crop
 regions differ, no difference is shown. Difference metrics do not indicate
 whether pixels correspond to the same source content. The HTML images are
 reduced to at most 1200 pixels on each side, but the metrics use the original
-region. The PNG and HTML do not include disabled steps that are disabled in
+region. The report does not include disabled steps that are disabled in
 every combination. The 256-combination limit excludes the baseline row.
 Stage images use temporary disk space and are removed
 when the command finishes. Set `TMPDIR` to select the temporary directory.
-The PNG remains limited to 100 million pixels. Neither output overwrites an
-existing file.
 
 ## profiles
 

@@ -15,10 +15,10 @@ To see how a parameter affects later steps, make a stage comparison:
 ```sh
 komaink benchmark volume.cbz -p kobo-sage --page 5 \
   --vary levels.gamma=1.0,1.4 --crop 100,200,300,300 \
-  --stages --html stages.html -o stages.png
+  --stages -o stages.html
 ```
 
-Open the HTML report and select a difference view. See the
+Open the HTML report to compare images and download a profile. See the
 [benchmark reference](commands.md#compare-pipeline-stages) for crop and
 comparison limits.
 

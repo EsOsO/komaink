@@ -5,13 +5,23 @@ use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
-use image::{imageops, DynamicImage, Rgb, RgbImage};
-use komaink_core::encode::{encode, EncodeOptions};
+use image::{DynamicImage, Rgb, RgbImage};
+use komaink_core::encode::encode;
+use komaink_core::job::ConvertOptions;
 use komaink_core::page::{Page, PageContext};
 use komaink_core::pipeline::Pipeline;
+use komaink_core::profile::ProfileRegistry;
 use komaink_core::steps::step_info;
 
-use super::{crop_fits, draw_text, lines, BenchmarkArgs, Variant, MAX_PIXELS};
+use super::{crop_fits, profile_config, BenchmarkArgs, Config, Variant};
+
+pub(super) struct ReportOptions<'a> {
+    pub opts: &'a ConvertOptions,
+    pub registry: &'a ProfileRegistry,
+    pub cfg: &'a Config,
+    pub output: &'a Path,
+    pub crop: [u32; 4],
+}
 
 struct Tile {
     label: String,
@@ -224,28 +234,85 @@ fn html(
     rows: &[Vec<Tile>],
     variants: &[Variant],
     columns: &[String],
+    options: &ReportOptions<'_>,
 ) -> Result<()> {
-    out.write_all(
-        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><title>KomaInk stages</title>
-<style>body{font-family:sans-serif}table{border-collapse:collapse}td,th{border:1px solid #aaa;vertical-align:top;padding:8px;min-width:200px}img{max-width:300px;max-height:300px;cursor:zoom-in}dialog img{max-width:90vw;max-height:85vh}.mode{display:none}body.image .image,body.baseline .baseline,body.previous .previous{display:block}small{white-space:pre-wrap}</style></head>
-<body class="image"><h1>Pipeline stages</h1><p>Differences use unscaled luma pixels. Red is amplified 4x. Equal coordinates may refer to different content after geometry changes.</p>
-<label for="mode">View: </label><select id="mode"><option value="image">Image</option><option value="baseline">Diff vs variant #1</option><option value="previous">Diff vs previous stage</option></select><table><thead><tr><th>Variant</th>"#.as_bytes(),
-    )?;
-    for column in columns {
-        write!(out, "<th>{}</th>", escape(column))?;
+    let mut marker = "komaink_stage_profile".to_owned();
+    let mut protected = serde_json::to_string(options.opts)?;
+    for variant in variants {
+        protected.push_str(&serde_json::to_string(&variant.pipeline)?);
     }
-    write!(out, "</tr></thead><tbody>")?;
-    for (row_index, row) in rows.iter().enumerate() {
+    while protected.contains(&marker) {
+        marker.push('_');
+    }
+    let profiles = variants
+        .iter()
+        .map(|variant| profile_config(options.opts, variant, &marker))
+        .collect::<Result<Vec<_>>>()?;
+    let existing: Vec<_> = options.registry.iter().map(|p| &p.id).collect();
+    let data = serde_json::to_string(&serde_json::json!({
+        "marker": marker,
+        "profiles": profiles,
+        "existing": existing,
+    }))?
+    .replace('&', "\\u0026")
+    .replace('<', "\\u003c")
+    .replace('>', "\\u003e");
+    out.write_all(br#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>KomaInk stages</title><style>"#)?;
+    out.write_all(include_str!("benchmark_report.css").as_bytes())?;
+    out.write_all(br#"</style></head><body data-mode="image"><h1>Pipeline stages</h1>
+<p>Compare two variants and stages. Differences use unscaled luma pixels; red is amplified 4x. Geometry changes can move content.</p>
+<div class="toolbar"><label>View <select id="view-mode"><option value="image">Image</option><option value="baseline">Diff vs variant #1</option><option value="previous">Diff vs previous stage</option></select></label>
+<label>Zoom <input id="zoom" type="range" min="25" max="400" value="100" step="25"> <output id="zoom-value">100%</output></label>
+<label><input id="link-stages" type="checkbox" checked> Link stages</label><label><input id="link-scroll" type="checkbox" checked> Link scroll</label></div>
+<div class="comparison">"#)?;
+    for (name, title, selected_row) in [("reference", "Reference", 0), ("analysis", "Analysis", 1)]
+    {
+        write!(out, "<section class=\"panel\"><h2>{title}</h2><label>Variant <select id=\"{name}-variant\">")?;
+        for (index, variant) in variants.iter().enumerate() {
+            write!(
+                out,
+                "<option value=\"{index}\"{}>#{}</option>",
+                if index == selected_row {
+                    " selected"
+                } else {
+                    ""
+                },
+                escape(&format!("{} {}", index + 1, variant.label))
+            )?;
+        }
         write!(
             out,
-            "<tr><th>#{0} {1}</th>",
-            row_index + 1,
-            escape(&variants[row_index].label)
+            "</select></label><label>Stage <select id=\"{name}-stage\">"
         )?;
+        for (index, column) in columns.iter().enumerate() {
+            write!(
+                out,
+                "<option value=\"{index}\"{}>{}</option>",
+                if index + 1 == columns.len() {
+                    " selected"
+                } else {
+                    ""
+                },
+                escape(column)
+            )?;
+        }
+        write!(
+            out,
+            "</select></label><div class=\"viewport\" id=\"{name}-view\"></div></section>"
+        )?;
+    }
+    out.write_all(br#"</div><div class="profile"><label>Profile ID <input id="profile-id" autocomplete="off"></label><button type="button" id="save-profile">Download analysis profile</button></div><p id="profile-status" role="status"></p>"#)?;
+    if options.cfg.pipeline.is_some() {
+        out.write_all(br#"<p class="warning">A global pipeline in another loaded config overrides this profile pipeline. Use --no-user-config if necessary.</p>"#)?;
+    }
+    out.write_all(
+        br#"<noscript>JavaScript is required to compare images and download a profile.</noscript>"#,
+    )?;
+    for (row_index, row) in rows.iter().enumerate() {
         for (i, tile) in row.iter().enumerate() {
             write!(
                 out,
-                "<td><small>{}</small><div class=\"mode image\">",
+                "<template id=\"tile-{row_index}-{i}\"><small>{}</small><div class=\"mode image\">",
                 escape(&tile.label)
             )?;
             if let Some(image) = tile.image()? {
@@ -275,11 +342,15 @@ fn html(
                 tile,
                 i.checked_sub(1).map(|previous| &row[previous]),
             )?;
-            write!(out, "</td>")?;
+            write!(out, "</template>")?;
         }
-        write!(out, "</tr>")?;
     }
-    out.write_all(r#"</tbody></table><dialog id="zoom"><img alt="Enlarged image"></dialog><script>document.getElementById('mode').onchange=e=>document.body.className=e.target.value;const d=document.getElementById('zoom');document.querySelectorAll('td img').forEach(i=>i.onclick=()=>{d.querySelector('img').src=i.src;d.showModal()});d.onclick=()=>d.close()</script></body></html>"#.as_bytes())?;
+    write!(
+        out,
+        "<script id=\"report-data\" type=\"application/json\">{data}</script><script>"
+    )?;
+    out.write_all(include_str!("benchmark_report.js").as_bytes())?;
+    out.write_all(b"</script></body></html>")?;
     Ok(())
 }
 
@@ -288,24 +359,13 @@ pub(super) fn write(
     variants: &[Variant],
     raw: &[u8],
     ctx: &PageContext<'_>,
-    encode_opts: &EncodeOptions,
-    crop: [u32; 4],
+    options: ReportOptions<'_>,
 ) -> Result<()> {
-    if let Some(path) = &args.html {
-        if path == &args.output {
-            bail!("HTML and PNG paths must differ");
-        }
-        if path.exists() {
-            bail!(
-                "{} already exists (existing files are not overwritten)",
-                path.display()
-            );
-        }
-    }
-    if args.output.exists() {
+    let crop = options.crop;
+    if options.output.exists() {
         bail!(
             "{} already exists (existing files are not overwritten)",
-            args.output.display()
+            options.output.display()
         );
     }
     let included: Vec<usize> = (0..variants[0].pipeline.step.len())
@@ -423,7 +483,7 @@ pub(super) fn write(
         }
         let image = &processed[args.part - 1].image;
         let start = Instant::now();
-        let encoded = encode(image, encode_opts)?;
+        let encoded = encode(image, &options.opts.encode)?;
         let elapsed = start.elapsed().as_secs_f64() * 1000.0;
         let decoded = image::load_from_memory(&encoded.bytes).context("decoding encoded image")?;
         let encoded_snapshot = save_snapshot(
@@ -453,80 +513,19 @@ pub(super) fn write(
         println!("#{} {}", row + 1, variant.label);
         rows.push(tiles);
     }
-    let tile_width = crop[2].max(384);
-    let text_width = (tile_width / 8) as usize;
-    let header_lines = rows
-        .iter()
-        .enumerate()
-        .flat_map(|(i, row)| {
-            row.iter()
-                .map(move |t| format!("#{} {} | {}", i + 1, variants[i].label, t.label))
-        })
-        .map(|s| lines(&s, text_width).len())
-        .max()
-        .unwrap_or(1);
-    let header = u32::try_from(header_lines)?
-        .checked_mul(10)
-        .and_then(|n| n.checked_add(8))
-        .context("label too long")?;
-    let tile_height = crop[3].checked_add(header).context("crop too large")?;
-    let width = tile_width
-        .checked_mul(u32::try_from(columns.len())?)
-        .context("image too wide")?;
-    let height = tile_height
-        .checked_mul(u32::try_from(rows.len())?)
-        .context("image too tall")?;
-    if u64::from(width) * u64::from(height) > MAX_PIXELS {
-        bail!("comparison image exceeds {MAX_PIXELS} pixels; use a smaller crop or fewer variants");
-    }
-    let mut sheet = RgbImage::from_pixel(width, height, Rgb([255, 255, 255]));
-    for (row_index, row) in rows.iter().enumerate() {
-        for (column, t) in row.iter().enumerate() {
-            let x = column as u32 * tile_width;
-            let y = row_index as u32 * tile_height;
-            let label = format!(
-                "#{} {} | {}",
-                row_index + 1,
-                variants[row_index].label,
-                t.label
-            );
-            for (line, text) in lines(&label, text_width).iter().enumerate() {
-                draw_text(&mut sheet, text, x, y + 4 + line as u32 * 10);
-            }
-            if let Some(image) = t.image()? {
-                let image = display_image(&image, tile_width, crop[3]);
-                imageops::replace(&mut sheet, &image, i64::from(x), i64::from(y + header));
-            }
-        }
-    }
-    let sheet_path = temporary.path().join("sheet.png");
-    let mut sheet_file = BufWriter::new(File::create(&sheet_path)?);
-    DynamicImage::ImageRgb8(sheet).write_to(&mut sheet_file, image::ImageFormat::Png)?;
-    sheet_file.flush()?;
-    drop(sheet_file);
     let html_path = temporary.path().join("report.html");
-    if args.html.is_some() {
-        let mut report = BufWriter::new(File::create(&html_path)?);
-        html(&mut report, &rows, variants, &columns)?;
-        report.flush()?;
-    }
+    let mut report = BufWriter::new(File::create(&html_path)?);
+    html(&mut report, &rows, variants, &columns, &options)?;
+    report.flush()?;
+    drop(report);
     let file = OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(&args.output)
-        .with_context(|| format!("creating {}", args.output.display()))?;
+        .open(options.output)
+        .with_context(|| format!("creating {}", options.output.display()))?;
     let mut writer = BufWriter::new(file);
-    io::copy(&mut BufReader::new(File::open(sheet_path)?), &mut writer)?;
+    io::copy(&mut BufReader::new(File::open(html_path)?), &mut writer)?;
     writer.flush()?;
-    if let Some(path) = &args.html {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(path)
-            .with_context(|| format!("creating {}", path.display()))?;
-        io::copy(&mut BufReader::new(File::open(html_path)?), &mut file)?;
-        println!("HTML report written to {}", path.display());
-    }
     Ok(())
 }
 
