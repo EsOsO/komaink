@@ -3,7 +3,6 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
-use base64::{engine::general_purpose::STANDARD, Engine};
 use image::{DynamicImage, GrayImage, Luma, RgbImage};
 use predicates::prelude::*;
 use zip::write::SimpleFileOptions;
@@ -94,6 +93,33 @@ fn report_data(report: &str) -> serde_json::Value {
         .next()
         .unwrap();
     serde_json::from_str(data).unwrap()
+}
+
+fn report_link_path(html: &Path, url: &str) -> PathBuf {
+    let mut decoded = Vec::new();
+    let mut bytes = url.bytes();
+    while let Some(byte) = bytes.next() {
+        if byte == b'%' {
+            let hex = [bytes.next().unwrap(), bytes.next().unwrap()];
+            decoded.push(u8::from_str_radix(std::str::from_utf8(&hex).unwrap(), 16).unwrap());
+        } else {
+            decoded.push(byte);
+        }
+    }
+    html.parent()
+        .unwrap()
+        .join(String::from_utf8(decoded).unwrap())
+}
+
+fn report_image_path(html: &Path, cell: &str) -> PathBuf {
+    let url = cell
+        .split("<img alt=\"Stage image\" src=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+    report_link_path(html, url)
 }
 
 struct Env {
@@ -259,7 +285,7 @@ fn benchmark_stages_tracks_variants_and_split_parts() {
         .success()
         .stdout(predicate::str::contains("Result number").not());
     assert!(!sheet.exists());
-    let report = std::fs::read_to_string(html).unwrap();
+    let report = std::fs::read_to_string(&html).unwrap();
     assert!(report.contains("Diff vs variant #1"));
     assert!(report.contains("Diff vs previous stage"));
     assert!(report.contains("gamma=2.0*"));
@@ -267,15 +293,9 @@ fn benchmark_stages_tracks_variants_and_split_parts() {
     assert!(report.contains("full page"));
     let cells: Vec<&str> = report.split("<template id=").skip(1).collect();
     assert_eq!(cells.len(), 18);
+    assert!(!report.contains("data:image/"));
     let image_at = |cell: &str| {
-        let data = cell
-            .split("data:image/png;base64,")
-            .nth(1)
-            .unwrap()
-            .split('"')
-            .next()
-            .unwrap();
-        image::load_from_memory(&STANDARD.decode(data).unwrap())
+        image::open(report_image_path(&html, cell))
             .unwrap()
             .to_rgb8()
     };
@@ -324,20 +344,13 @@ fn benchmark_stages_adds_disabled_baseline_and_enables_varied_step() {
         .success()
         .stdout(predicate::str::contains("#1 baseline: denoise disabled"))
         .stdout(predicate::str::contains("#4 denoise.radius=3"));
-    let report = std::fs::read_to_string(html).unwrap();
+    let report = std::fs::read_to_string(&html).unwrap();
     let cells: Vec<&str> = report.split("<template id=").skip(1).collect();
     assert_eq!(cells.len(), 16);
     assert!(cells[1].contains("denoise (disabled)"));
     assert!(cells[5].contains("enabled=true*"));
     let pixels = |cell: &str| {
-        let data = cell
-            .split("data:image/png;base64,")
-            .nth(1)
-            .unwrap()
-            .split('"')
-            .next()
-            .unwrap();
-        image::load_from_memory(&STANDARD.decode(data).unwrap())
+        image::open(report_image_path(&html, cell))
             .unwrap()
             .to_rgb8()
     };
@@ -417,8 +430,8 @@ fn benchmark_stages_allows_missing_baseline_part() {
     let cells: Vec<&str> = report.split("<template id=").skip(1).collect();
     assert_eq!(cells.len(), 12);
     assert!(cells[0].contains("baseline unavailable: part 2 does not exist"));
-    assert!(!cells[0].contains("data:image/png;base64,"));
-    assert!(cells[4].contains("data:image/png;base64,"));
+    assert!(!cells[0].contains("<img alt=\"Stage image\""));
+    assert!(cells[4].contains("<img alt=\"Stage image\""));
 }
 
 #[test]
@@ -457,7 +470,7 @@ fn benchmark_stages_allows_baseline_crop_outside_unresized_image() {
     let cells: Vec<&str> = report.split("<template id=").skip(1).collect();
     assert_eq!(cells.len(), 9);
     assert!(cells[0].contains("baseline unavailable: crop is outside the baseline output"));
-    assert!(cells[3].contains("data:image/png;base64,"));
+    assert!(cells[3].contains("<img alt=\"Stage image\""));
 }
 
 #[test]
@@ -660,6 +673,56 @@ fn benchmark_stages_uses_html_output_without_overwriting_files() {
         .stderr(predicate::str::contains("--output is ignored"));
     assert_eq!(std::fs::read(&old_png).unwrap(), b"existing file");
     assert!(legacy_html.exists());
+}
+
+#[test]
+fn benchmark_report_uses_relative_image_files_after_moving() {
+    let env = Env::new();
+    make_cbz(&env.p("vol.cbz"));
+    let html = env.p("report é # 100%.html");
+    komaink(env.dir.path())
+        .args([
+            "benchmark",
+            "--stages",
+            "-p",
+            "kobo-sage",
+            "--pipeline",
+            "levels",
+            "--vary",
+            "levels.gamma=1,2",
+            "--crop",
+            "0,0,40,40",
+            "-o",
+        ])
+        .arg(&html)
+        .arg(env.p("vol.cbz"))
+        .assert()
+        .success();
+    let report = std::fs::read_to_string(&html).unwrap();
+    assert!(!report.contains("data:image/"));
+    assert!(report.contains("report%20%C3%A9%20%23%20100%25_assets-"));
+    let urls: Vec<_> = report
+        .split(" src=\"")
+        .skip(1)
+        .map(|part| part.split('"').next().unwrap())
+        .collect();
+    assert!(urls.len() > 3);
+    for url in &urls {
+        assert!(url.ends_with(".png"));
+        assert!(image::open(report_link_path(&html, url)).is_ok());
+    }
+    let assets = report_link_path(&html, urls[0])
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    let moved = env.p("moved");
+    std::fs::create_dir(&moved).unwrap();
+    let moved_html = moved.join(html.file_name().unwrap());
+    std::fs::rename(&html, &moved_html).unwrap();
+    std::fs::rename(&assets, moved.join(assets.file_name().unwrap())).unwrap();
+    for url in &urls {
+        assert!(report_link_path(&moved_html, url).is_file());
+    }
 }
 
 #[test]

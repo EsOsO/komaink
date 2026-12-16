@@ -277,7 +277,7 @@ pub struct BenchmarkArgs {
     /// Maximum number of comparison columns
     #[arg(long, default_value_t = 3)]
     pub columns: u32,
-    /// Create an interactive HTML report of each pipeline stage (ignores --columns)
+    /// Create an interactive HTML report and image folder (ignores --columns)
     #[arg(long)]
     pub stages: bool,
     /// HTML report path for --stages (alternative to --output)

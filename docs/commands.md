@@ -178,10 +178,14 @@ komaink benchmark vol.cbz -p kobo-sage --page 5 \
   --stages -o stages.html
 ```
 
-`--stages` writes only a self-contained HTML report and does not prompt in
-the terminal. `--html stages.html` can be used instead of `-o stages.html`.
+`--stages` writes an HTML report and an image folder beside it. For
+`stages.html`, the folder is named `stages_assets-<id>`. Keep the HTML and
+the folder together when moving or sharing the report. The command does
+not prompt in the terminal. `--html stages.html` can be used instead of
+`-o stages.html`.
 If both are supplied, `--html` selects the report path and `-o` is ignored;
-no PNG is written. Existing HTML files are not overwritten.
+no comparison sheet is written. Existing HTML files and folders are not
+overwritten.
 
 Open the report in a browser to compare a reference and an analysis image
 side by side. Select the variant and stage for each image, link or unlink

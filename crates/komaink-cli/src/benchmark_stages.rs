@@ -1,10 +1,9 @@
 use std::fs::{File, OpenOptions};
-use std::io::{self, BufReader, BufWriter, Cursor, Write};
+use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
-use base64::{engine::general_purpose::STANDARD, Engine};
 use image::{DynamicImage, Rgb, RgbImage};
 use komaink_core::encode::encode;
 use komaink_core::job::ConvertOptions;
@@ -167,10 +166,41 @@ fn step_label(
     )
 }
 
-fn png_data(image: &RgbImage) -> Result<String> {
-    let mut data = Cursor::new(Vec::new());
-    DynamicImage::ImageRgb8(image.clone()).write_to(&mut data, image::ImageFormat::Png)?;
-    Ok(STANDARD.encode(data.into_inner()))
+struct Assets<'a> {
+    directory: &'a Path,
+    url: String,
+}
+
+impl Assets<'_> {
+    fn write_image(&self, name: &str, image: RgbImage) -> Result<String> {
+        let path = self.directory.join(name);
+        let file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .with_context(|| format!("creating {}", path.display()))?;
+        let mut writer = BufWriter::new(file);
+        DynamicImage::ImageRgb8(image)
+            .write_to(&mut writer, image::ImageFormat::Png)
+            .with_context(|| format!("writing {}", path.display()))?;
+        writer
+            .flush()
+            .with_context(|| format!("writing {}", path.display()))?;
+        Ok(format!("{}/{name}", self.url))
+    }
+}
+
+fn url_component(name: &str) -> String {
+    let mut result = String::new();
+    for byte in name.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            result.push(char::from(byte));
+        } else {
+            use std::fmt::Write as _;
+            write!(&mut result, "%{byte:02X}").expect("writing to a string cannot fail");
+        }
+    }
+    result
 }
 
 fn escape(s: &str) -> String {
@@ -213,12 +243,20 @@ fn difference(a: &Tile, b: &Tile) -> Result<Option<(RgbImage, f64, f64)>> {
     )))
 }
 
-fn diff_html(out: &mut impl Write, class: &str, a: &Tile, b: Option<&Tile>) -> Result<()> {
+fn diff_html(
+    out: &mut impl Write,
+    class: &str,
+    a: &Tile,
+    b: Option<&Tile>,
+    assets: &Assets<'_>,
+    name: &str,
+) -> Result<()> {
     write!(out, "<div class=\"mode {class}\">")?;
     match b.map(|b| difference(a, b)).transpose()?.flatten() {
         Some((image, mean, changed)) => {
             let image = display_image(&DynamicImage::ImageRgb8(image), 1200, 1200);
-            write!(out, "<img alt=\"Difference heatmap\" src=\"data:image/png;base64,{}\"><p>Mean luma difference: {mean:.2}/255; changed pixels: {changed:.2}%</p>", png_data(&image)?)?;
+            let url = assets.write_image(name, image)?;
+            write!(out, "<img alt=\"Difference heatmap\" src=\"{}\"><p>Mean luma difference: {mean:.2}/255; changed pixels: {changed:.2}%</p>", escape(&url))?;
         }
         None => write!(
             out,
@@ -235,6 +273,7 @@ fn html(
     variants: &[Variant],
     columns: &[String],
     options: &ReportOptions<'_>,
+    assets: &Assets<'_>,
 ) -> Result<()> {
     let mut marker = "komaink_stage_profile".to_owned();
     let mut protected = serde_json::to_string(options.opts)?;
@@ -319,8 +358,8 @@ fn html(
                 let image = display_image(&image, 1200, 1200);
                 write!(
                     out,
-                    "<img alt=\"Stage image\" src=\"data:image/png;base64,{}\">",
-                    png_data(&image)?
+                    "<img alt=\"Stage image\" src=\"{}\">",
+                    escape(&assets.write_image(&format!("{row_index}-{i}-image.png"), image)?)
                 )?;
             } else {
                 write!(out, "<p>Not available</p>")?;
@@ -335,12 +374,16 @@ fn html(
                 } else {
                     Some(&rows[0][i])
                 },
+                assets,
+                &format!("{row_index}-{i}-baseline.png"),
             )?;
             diff_html(
                 out,
                 "previous",
                 tile,
                 i.checked_sub(1).map(|previous| &row[previous]),
+                assets,
+                &format!("{row_index}-{i}-previous.png"),
             )?;
             write!(out, "</template>")?;
         }
@@ -513,19 +556,48 @@ pub(super) fn write(
         println!("#{} {}", row + 1, variant.label);
         rows.push(tiles);
     }
-    let html_path = temporary.path().join("report.html");
-    let mut report = BufWriter::new(File::create(&html_path)?);
-    html(&mut report, &rows, variants, &columns, &options)?;
+    let parent = options
+        .output
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let stem = options
+        .output
+        .file_stem()
+        .context("output has no file name")?
+        .to_string_lossy();
+    let stem: String = stem
+        .chars()
+        .scan(0, |length, ch| {
+            *length += ch.len_utf8();
+            (*length <= 100).then_some(ch)
+        })
+        .collect();
+    let images = tempfile::Builder::new()
+        .prefix(&format!("{stem}_assets-"))
+        .tempdir_in(parent)
+        .with_context(|| format!("creating image directory in {}", parent.display()))?;
+    let directory = images.path();
+    let name = directory
+        .file_name()
+        .and_then(|n| n.to_str())
+        .context("image directory name is not UTF-8")?;
+    let assets = Assets {
+        directory,
+        url: url_component(name),
+    };
+    let mut report = tempfile::NamedTempFile::new_in(parent)
+        .with_context(|| format!("creating temporary report in {}", parent.display()))?;
+    html(&mut report, &rows, variants, &columns, &options, &assets)?;
     report.flush()?;
-    drop(report);
-    let file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(options.output)
-        .with_context(|| format!("creating {}", options.output.display()))?;
-    let mut writer = BufWriter::new(file);
-    io::copy(&mut BufReader::new(File::open(html_path)?), &mut writer)?;
-    writer.flush()?;
+    report.persist_noclobber(options.output).with_context(|| {
+        format!(
+            "creating {} (existing files are not overwritten)",
+            options.output.display()
+        )
+    })?;
+    let image_directory = images.keep();
+    println!("Images written to {}", image_directory.display());
     Ok(())
 }
 
