@@ -186,7 +186,7 @@ fn profile_config(opts: &ConvertOptions, variant: &Variant, id: &str) -> Result<
 
 pub fn run(cfg: &Config, registry: &ProfileRegistry, args: BenchmarkArgs) -> Result<ExitCode> {
     let opts = resolve_options(cfg, registry, &args.process)?;
-    let crop = crop_rect(&args.crop)?;
+    let crop = args.crop.as_deref().map(crop_rect).transpose()?;
     if (!args.stages && args.columns == 0) || args.part == 0 {
         bail!("--columns and --part must be greater than zero");
     }
@@ -272,7 +272,7 @@ pub fn run(cfg: &Config, registry: &ProfileRegistry, args: BenchmarkArgs) -> Res
             .next()
             .context("resize produced no original page")?
             .image;
-        if !crop_fits(crop, &original) {
+        if crop.is_some_and(|crop| !crop_fits(crop, &original)) {
             bail!(
                 "crop is outside the resized original page ({}x{})",
                 original.width(),
@@ -280,14 +280,25 @@ pub fn run(cfg: &Config, registry: &ProfileRegistry, args: BenchmarkArgs) -> Res
             );
         }
 
-        let tile_width = crop[2].max(384);
+        let page_width = crop.map_or(original.width(), |crop| crop[2]);
+        let page_height = crop.map_or(original.height(), |crop| crop[3]);
+        let tile_width = page_width.max(384);
         let text_width = (tile_width / 8) as usize;
         let header_lines = variants
             .iter()
             .enumerate()
             .map(|(i, v)| {
                 lines(
-                    &format!("#{} {} | 000000000000000000000000.000 ms", i + 1, v.label),
+                    &format!(
+                        "#{} {} | 000000000000000000000000.000 ms{}",
+                        i + 1,
+                        v.label,
+                        if crop.is_none() {
+                            " | scaled to fit"
+                        } else {
+                            ""
+                        }
+                    ),
                     text_width,
                 )
                 .len()
@@ -298,7 +309,7 @@ pub fn run(cfg: &Config, registry: &ProfileRegistry, args: BenchmarkArgs) -> Res
             .checked_mul(10)
             .context("label too long")?
             + 8;
-        let tile_height = crop[3].checked_add(header).context("crop too large")?;
+        let tile_height = page_height.checked_add(header).context("page too large")?;
         let tile_count = variants.len() as u32 + 1;
         let columns = args.columns.min(tile_count);
         let rows = tile_count.div_ceil(columns);
@@ -309,9 +320,12 @@ pub fn run(cfg: &Config, registry: &ProfileRegistry, args: BenchmarkArgs) -> Res
         }
         let mut sheet = RgbImage::from_pixel(width, height, Rgb([255, 255, 255]));
         draw_text(&mut sheet, "Original (resized)", 0, 4);
-        let fragment = original
-            .crop_imm(crop[0], crop[1], crop[2], crop[3])
-            .to_rgb8();
+        let fragment = match crop {
+            Some(crop) => original
+                .crop_imm(crop[0], crop[1], crop[2], crop[3])
+                .to_rgb8(),
+            None => original.to_rgb8(),
+        };
         imageops::replace(&mut sheet, &fragment, 0, i64::from(header));
         for (i, variant) in variants.iter().enumerate() {
             let pipeline = Pipeline::build(&variant.pipeline)
@@ -333,7 +347,7 @@ pub fn run(cfg: &Config, registry: &ProfileRegistry, args: BenchmarkArgs) -> Res
                 )
             })?;
             let image = image::load_from_memory(&part.bytes).context("decoding processed image")?;
-            if !crop_fits(crop, &image) {
+            if crop.is_some_and(|crop| !crop_fits(crop, &image)) {
                 bail!(
                     "crop is outside combination {} output ({}x{})",
                     i + 1,
@@ -344,16 +358,23 @@ pub fn run(cfg: &Config, registry: &ProfileRegistry, args: BenchmarkArgs) -> Res
             let tile = i as u32 + 1;
             let x = (tile % columns) * tile_width;
             let y = (tile / columns) * tile_height;
+            let scaled =
+                crop.is_none() && (image.width() > page_width || image.height() > page_height);
             let label = format!(
-                "#{} {} | {:.3} ms",
+                "#{} {} | {:.3} ms{}",
                 i + 1,
                 variant.label,
-                elapsed.as_secs_f64() * 1000.0
+                elapsed.as_secs_f64() * 1000.0,
+                if scaled { " | scaled to fit" } else { "" }
             );
             for (line, text) in lines(&label, text_width).iter().enumerate() {
                 draw_text(&mut sheet, text, x, y + 4 + line as u32 * 10);
             }
-            let fragment = image.crop_imm(crop[0], crop[1], crop[2], crop[3]).to_rgb8();
+            let fragment = match crop {
+                Some(crop) => image.crop_imm(crop[0], crop[1], crop[2], crop[3]).to_rgb8(),
+                None if scaled => image.thumbnail(page_width, page_height).to_rgb8(),
+                None => image.to_rgb8(),
+            };
             imageops::replace(&mut sheet, &fragment, i64::from(x), i64::from(y + header));
             println!(
                 "#{} {} | {:.3} ms",

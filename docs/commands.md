@@ -143,8 +143,8 @@ options of `preview`. Add a missing step with `--step`; use
 `komaink steps show <name>` to see its parameters. Values use the same syntax
 as `--set`; commas cannot be part of a value. The limit is 256 combinations.
 
-The PNG shows the original page resized before cropping, followed by each
-processed crop, the parameter values, and the time in milliseconds. The
+The PNG shows the resized original page, followed by each processed page,
+the parameter values, and the time in milliseconds. The
 reference uses only the first `resize` step from the effective pipeline, with
 its base settings before `--vary`. It runs even if that step is disabled. If
 there is no `resize` step, the reference uses the default resize for the
@@ -155,9 +155,12 @@ and encoding all resulting images. It excludes
 loading the volume, building the pipeline, and drawing the comparison. Times
 can vary between runs and include any first-use costs.
 
-`--crop X,Y,WIDTH,HEIGHT` uses pixels starting at the top left. The resized
-original and all outputs must contain that rectangle. `--part` selects a
-1-based output image when a page splits (default 1). Changes to split,
+`--crop X,Y,WIDTH,HEIGHT` is optional and uses pixels starting at the top
+left. The resized original and all outputs must contain that rectangle.
+Without `--crop`, the PNG shows full pages. If an output is larger than the
+resized original, it is scaled to fit and its label says `scaled to fit`.
+`--part` selects a 1-based output image when a page splits (default 1).
+Changes to split,
 autocrop, resize, or other geometry can move the content, so equal output
 coordinates do not necessarily show the same source area. The comparison
 image is limited to 100 million pixels and will not overwrite a file.
@@ -174,7 +177,7 @@ overwrites an existing file.
 
 ```sh
 komaink benchmark vol.cbz -p kobo-sage --page 5 \
-  --vary levels.gamma=1.0,1.5,2.0 --crop 100,200,400,400 \
+  --vary levels.gamma=1.0,1.5,2.0 \
   --stages -o stages.html
 ```
 
@@ -224,7 +227,9 @@ The selected `--part` follows its ancestors back through split steps.
 Every requested combination must produce that part. If the disabled
 baseline cannot produce it, or if the crop does not fit its output, its
 images and baseline differences show as unavailable; the other variants
-still work. The crop uses final-output pixel coordinates after the last
+still work. Without `--crop`, each stage shows the full page at its original
+pixel dimensions so you can zoom in. The report can use more disk space.
+When specified, the crop uses final-output pixel coordinates after the last
 enabled geometry step (`split`, `autocrop`,
 `resize`, or `upscale-ai`). Earlier stages show the full page scaled to fit
 the tile. The crop must fit every cropped stage. If combinations change
@@ -235,8 +240,9 @@ red is amplified four times, and the report gives the mean difference and
 percentage of pixels with a nonzero difference. If dimensions or crop
 regions differ, no difference is shown. Difference metrics do not indicate
 whether pixels correspond to the same source content. The HTML images are
-reduced to at most 1200 pixels on each side, but the metrics use the original
-region. The report does not include disabled steps that are disabled in
+reduced to at most 1200 pixels on each side when `--crop` is specified; without
+it, images and heatmaps keep their full pixel dimensions. Metrics always use
+the original region. The report does not include steps that are disabled in
 every combination. The 256-combination limit excludes the baseline row.
 Stage images use temporary disk space and are removed
 when the command finishes. Set `TMPDIR` to select the temporary directory.

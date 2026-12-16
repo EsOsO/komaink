@@ -248,6 +248,185 @@ fn benchmark_rejects_bad_variants_and_crops_without_output() {
 }
 
 #[test]
+fn benchmark_without_crop_shows_full_pages_and_saves_profile() {
+    let env = Env::new();
+    make_cbz(&env.p("vol.cbz"));
+    let config = env.p("selected.toml");
+    let answers = format!("1\nfull-page\n{}\n", config.display());
+    komaink(env.dir.path())
+        .args([
+            "benchmark",
+            "-p",
+            "kobo-sage",
+            "--width",
+            "200",
+            "--height",
+            "200",
+            "--format",
+            "png",
+            "--pipeline",
+            "resize",
+            "--set",
+            "resize.filter=nearest",
+            "--vary",
+            "resize.mode=stretch,fit",
+            "--columns",
+            "2",
+            "-o",
+        ])
+        .arg(env.p("comparison.png"))
+        .arg(env.p("vol.cbz"))
+        .write_stdin(answers)
+        .assert()
+        .success();
+
+    let sheet = image::open(env.p("comparison.png")).unwrap().to_rgb8();
+    assert_eq!(sheet.width(), 768);
+    let header = sheet.height() / 2 - 200;
+    let expected = image::load_from_memory(&page(400, 600))
+        .unwrap()
+        .resize_exact(200, 200, image::imageops::FilterType::Nearest)
+        .thumbnail(133, 200)
+        .to_rgb8();
+    assert_eq!(expected.dimensions(), (133, 133));
+    assert_eq!(
+        sheet.get_pixel(450, header + 66),
+        expected.get_pixel(66, 66)
+    );
+    assert_eq!(sheet.get_pixel(450, header + 150), &image::Rgb([255; 3]));
+    let selected: toml::Value = toml::from_str(&std::fs::read_to_string(config).unwrap()).unwrap();
+    assert_eq!(
+        selected["profiles"]["full-page"]["pipeline"]["step"][0]["mode"].as_str(),
+        Some("stretch")
+    );
+}
+
+#[test]
+fn benchmark_stages_without_crop_keeps_full_resolution_images_and_differences() {
+    let env = Env::new();
+    let input = env.p("input");
+    std::fs::create_dir(&input).unwrap();
+    GrayImage::from_pixel(1201, 1201, Luma([128]))
+        .save(input.join("page.png"))
+        .unwrap();
+    let html = env.p("stages.html");
+    komaink(env.dir.path())
+        .args([
+            "benchmark",
+            "--stages",
+            "-p",
+            "kobo-sage",
+            "--pipeline",
+            "levels",
+            "--set",
+            "levels.auto=false",
+            "--vary",
+            "levels.gamma=2",
+            "-o",
+        ])
+        .arg(&html)
+        .arg(&input)
+        .assert()
+        .success();
+    let report = std::fs::read_to_string(&html).unwrap();
+    let cells: Vec<&str> = report.split("<template id=").skip(1).collect();
+    assert_eq!(cells.len(), 6);
+    assert!(cells[0].contains("full page"));
+    assert_eq!(
+        image::image_dimensions(report_image_path(&html, cells[0])).unwrap(),
+        (1201, 1201)
+    );
+    assert_eq!(
+        image::image_dimensions(report_image_path(&html, cells[5])).unwrap(),
+        (1201, 1201)
+    );
+    let heatmap = cells[5]
+        .split("<img alt=\"Difference heatmap\" src=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+    assert_eq!(
+        image::image_dimensions(report_link_path(&html, heatmap)).unwrap(),
+        (1201, 1201)
+    );
+    assert!(report.contains("id=\"zoom\" type=\"range\" min=\"25\" max=\"1600\""));
+}
+
+#[test]
+fn benchmark_stages_without_crop_handles_split_and_different_sizes() {
+    let env = Env::new();
+    make_cbz(&env.p("vol.cbz"));
+    let html = env.p("split.html");
+    komaink(env.dir.path())
+        .args([
+            "benchmark",
+            "--stages",
+            "-p",
+            "kobo-sage",
+            "--page",
+            "3",
+            "--part",
+            "2",
+            "--width",
+            "200",
+            "--height",
+            "300",
+            "--pipeline",
+            "split,resize",
+            "--vary",
+            "resize.filter=nearest,triangle",
+            "-o",
+        ])
+        .arg(&html)
+        .arg(env.p("vol.cbz"))
+        .assert()
+        .success();
+    let report = std::fs::read_to_string(&html).unwrap();
+    let cells: Vec<&str> = report.split("<template id=").skip(1).collect();
+    assert_eq!(cells.len(), 12);
+    assert_eq!(
+        image::image_dimensions(report_image_path(&html, cells[3])).unwrap(),
+        (400, 600)
+    );
+    assert_eq!(
+        image::image_dimensions(report_image_path(&html, cells[7])).unwrap(),
+        (200, 300)
+    );
+    assert!(cells[7].contains("image dimensions/regions differ"));
+
+    let missing = env.p("missing.html");
+    komaink(env.dir.path())
+        .args([
+            "benchmark",
+            "--stages",
+            "-p",
+            "kobo-sage",
+            "--width",
+            "200",
+            "--height",
+            "300",
+            "--page",
+            "3",
+            "--part",
+            "2",
+            "--pipeline",
+            "split,resize",
+            "--vary",
+            "split.ratio=1.0",
+            "-o",
+        ])
+        .arg(&missing)
+        .arg(env.p("vol.cbz"))
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "baseline: split disabled (unavailable: part 2 does not exist)",
+        ));
+}
+
+#[test]
 fn benchmark_stages_tracks_variants_and_split_parts() {
     let env = Env::new();
     make_cbz(&env.p("vol.cbz"));

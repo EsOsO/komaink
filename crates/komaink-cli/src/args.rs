@@ -268,9 +268,9 @@ pub struct BenchmarkArgs {
     /// Output image number for pages split into several images (1-based)
     #[arg(long, default_value_t = 1)]
     pub part: usize,
-    /// Crop in processed image pixels: X,Y,WIDTH,HEIGHT
+    /// Crop in processed image pixels: X,Y,WIDTH,HEIGHT (default: full page)
     #[arg(long, value_name = "X,Y,WIDTH,HEIGHT")]
-    pub crop: String,
+    pub crop: Option<String>,
     /// Values for a parameter, e.g. levels.gamma=1.0,1.5,2.0 (repeatable)
     #[arg(long = "vary", required = true, value_name = "STEP.KEY=VALUE,...")]
     pub vary: Vec<String>,

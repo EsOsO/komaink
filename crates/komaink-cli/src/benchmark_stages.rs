@@ -19,14 +19,13 @@ pub(super) struct ReportOptions<'a> {
     pub registry: &'a ProfileRegistry,
     pub cfg: &'a Config,
     pub output: &'a Path,
-    pub crop: [u32; 4],
+    pub crop: Option<[u32; 4]>,
 }
 
 struct Tile {
     label: String,
     snapshot: Option<Snapshot>,
-    crop: [u32; 4],
-    cropped: bool,
+    crop: Option<[u32; 4]>,
 }
 
 struct Snapshot {
@@ -69,31 +68,30 @@ impl Tile {
         };
         let image = image::open(&snapshot.path)
             .with_context(|| format!("reading stage image {}", snapshot.path.display()))?;
-        Ok(Some(if self.cropped {
-            image.crop_imm(self.crop[0], self.crop[1], self.crop[2], self.crop[3])
-        } else {
-            image
+        Ok(Some(match self.crop {
+            Some(crop) => image.crop_imm(crop[0], crop[1], crop[2], crop[3]),
+            None => image,
         }))
     }
 }
 
-fn display_image(image: &DynamicImage, width: u32, height: u32) -> RgbImage {
-    if image.width() <= width && image.height() <= height {
+fn display_image(image: &DynamicImage, full_resolution: bool) -> RgbImage {
+    if full_resolution || (image.width() <= 1200 && image.height() <= 1200) {
         image.to_rgb8()
     } else {
-        image.thumbnail(width, height).to_rgb8()
+        image.thumbnail(1200, 1200).to_rgb8()
     }
 }
 
-fn tile(snapshot: &Snapshot, label: String, crop: [u32; 4], cropped: bool) -> Result<Tile> {
-    if cropped
-        && (crop[0]
+fn tile(snapshot: &Snapshot, label: String, crop: Option<[u32; 4]>) -> Result<Tile> {
+    if crop.is_some_and(|crop| {
+        crop[0]
             .checked_add(crop[2])
             .map_or(true, |x| x > snapshot.width)
             || crop[1]
                 .checked_add(crop[3])
-                .map_or(true, |y| y > snapshot.height))
-    {
+                .map_or(true, |y| y > snapshot.height)
+    }) {
         bail!(
             "crop is outside {label} ({}x{})",
             snapshot.width,
@@ -108,7 +106,6 @@ fn tile(snapshot: &Snapshot, label: String, crop: [u32; 4], cropped: bool) -> Re
             height: snapshot.height,
         }),
         crop,
-        cropped,
     })
 }
 
@@ -169,6 +166,7 @@ fn step_label(
 struct Assets<'a> {
     directory: &'a Path,
     url: String,
+    full_resolution: bool,
 }
 
 impl Assets<'_> {
@@ -215,7 +213,7 @@ fn difference(a: &Tile, b: &Tile) -> Result<Option<(RgbImage, f64, f64)>> {
     let (Some(a_image), Some(b_image)) = (a.image()?, b.image()?) else {
         return Ok(None);
     };
-    if a.cropped != b.cropped
+    if a.crop != b.crop
         || a_image.width() != b_image.width()
         || a_image.height() != b_image.height()
     {
@@ -254,7 +252,7 @@ fn diff_html(
     write!(out, "<div class=\"mode {class}\">")?;
     match b.map(|b| difference(a, b)).transpose()?.flatten() {
         Some((image, mean, changed)) => {
-            let image = display_image(&DynamicImage::ImageRgb8(image), 1200, 1200);
+            let image = display_image(&DynamicImage::ImageRgb8(image), assets.full_resolution);
             let url = assets.write_image(name, image)?;
             write!(out, "<img alt=\"Difference heatmap\" src=\"{}\"><p>Mean luma difference: {mean:.2}/255; changed pixels: {changed:.2}%</p>", escape(&url))?;
         }
@@ -301,7 +299,7 @@ fn html(
     out.write_all(br#"</style></head><body data-mode="image"><h1>Pipeline stages</h1>
 <p>Compare two variants and stages. Differences use unscaled luma pixels; red is amplified 4x. Geometry changes can move content.</p>
 <div class="toolbar"><label>View <select id="view-mode"><option value="image">Image</option><option value="baseline">Diff vs variant #1</option><option value="previous">Diff vs previous stage</option></select></label>
-<label>Zoom <input id="zoom" type="range" min="25" max="400" value="100" step="25"> <output id="zoom-value">100%</output></label>
+<label>Zoom <input id="zoom" type="range" min="25" max="1600" value="100" step="25"> <output id="zoom-value">100%</output></label>
 <label><input id="link-stages" type="checkbox" checked> Link stages</label><label><input id="link-scroll" type="checkbox" checked> Link scroll</label></div>
 <div class="comparison">"#)?;
     for (name, title, selected_row) in [("reference", "Reference", 0), ("analysis", "Analysis", 1)]
@@ -355,7 +353,7 @@ fn html(
                 escape(&tile.label)
             )?;
             if let Some(image) = tile.image()? {
-                let image = display_image(&image, 1200, 1200);
+                let image = display_image(&image, assets.full_resolution);
                 write!(
                     out,
                     "<img alt=\"Stage image\" src=\"{}\">",
@@ -454,7 +452,7 @@ pub(super) fn write(
         if row == 0 {
             let unavailable = match processed.get(args.part - 1) {
                 None => Some(format!("part {} does not exist", args.part)),
-                Some(page) if !crop_fits(crop, &page.image) => {
+                Some(page) if crop.is_some_and(|crop| !crop_fits(crop, &page.image)) => {
                     Some("crop is outside the baseline output".to_string())
                 }
                 _ => None,
@@ -467,8 +465,7 @@ pub(super) fn write(
                         .map(|column| Tile {
                             label: format!("{column}: baseline unavailable: {reason}"),
                             snapshot: None,
-                            crop,
-                            cropped: false,
+                            crop: None,
                         })
                         .collect(),
                 );
@@ -487,16 +484,19 @@ pub(super) fn write(
             .next_back();
         let mut tiles = Vec::new();
         let source = &stages[0].pages[lineage[0]];
-        let crop_source = last_geometry.is_none();
+        let crop_source = if last_geometry.is_none() { crop } else { None };
         tiles.push(tile(
             source,
             format!(
                 "Source {}x{}{}",
                 source.width,
                 source.height,
-                if crop_source { " crop" } else { " full page" }
+                if crop_source.is_some() {
+                    " crop"
+                } else {
+                    " full page"
+                }
             ),
-            crop,
             crop_source,
         )?);
         let mut stage_index = 0;
@@ -508,7 +508,11 @@ pub(super) fn write(
             }
             let stage = &stages[stage_index];
             let image = &stage.pages[lineage[stage_index]];
-            let cropped = last_geometry.map_or(true, |last| index >= last);
+            let stage_crop = if last_geometry.map_or(true, |last| index >= last) {
+                crop
+            } else {
+                None
+            };
             let time = if spec.enabled {
                 stage.elapsed.as_secs_f64() * 1000.0
             } else {
@@ -520,9 +524,13 @@ pub(super) fn write(
                 image.width,
                 image.height,
                 time,
-                if cropped { "crop" } else { "full page" }
+                if stage_crop.is_some() {
+                    "crop"
+                } else {
+                    "full page"
+                }
             );
-            tiles.push(tile(image, label, crop, cropped)?);
+            tiles.push(tile(image, label, stage_crop)?);
         }
         let image = &processed[args.part - 1].image;
         let start = Instant::now();
@@ -543,7 +551,6 @@ pub(super) fn write(
                 elapsed
             ),
             crop,
-            true,
         )?);
         for (stage, &selected) in stages.iter().zip(&lineage) {
             for (index, snapshot) in stage.pages.iter().enumerate() {
@@ -585,6 +592,7 @@ pub(super) fn write(
     let assets = Assets {
         directory,
         url: url_component(name),
+        full_resolution: crop.is_none(),
     };
     let mut report = tempfile::NamedTempFile::new_in(parent)
         .with_context(|| format!("creating temporary report in {}", parent.display()))?;
@@ -617,15 +625,13 @@ mod tests {
         let a = tile(
             &save_snapshot(&image, &dir.path().join("a.png")).unwrap(),
             String::new(),
-            [0, 0, 2, 1],
-            true,
+            Some([0, 0, 2, 1]),
         )
         .unwrap();
         let mut b = tile(
             &save_snapshot(&other, &dir.path().join("b.png")).unwrap(),
             String::new(),
-            [0, 0, 2, 1],
-            true,
+            Some([0, 0, 2, 1]),
         )
         .unwrap();
         let (heat, mean, changed) = difference(&a, &b).unwrap().unwrap();
@@ -633,7 +639,7 @@ mod tests {
         assert_eq!(heat.get_pixel(1, 0), &Rgb([0, 0, 0]));
         assert_eq!(mean, 5.0);
         assert_eq!(changed, 50.0);
-        b.cropped = false;
+        b.crop = None;
         assert!(difference(&a, &b).unwrap().is_none());
     }
 }
