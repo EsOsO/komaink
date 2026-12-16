@@ -11,11 +11,11 @@ use komaink_core::page::{Page, PageContext};
 use komaink_core::pipeline::Pipeline;
 use komaink_core::steps::step_info;
 
-use super::{draw_text, lines, BenchmarkArgs, Variant, MAX_PIXELS};
+use super::{crop_fits, draw_text, lines, BenchmarkArgs, Variant, MAX_PIXELS};
 
 struct Tile {
     label: String,
-    snapshot: Snapshot,
+    snapshot: Option<Snapshot>,
     crop: [u32; 4],
     cropped: bool,
 }
@@ -54,14 +54,17 @@ fn lineage(stages: &[CapturedStage], part: usize) -> Result<Vec<usize>> {
 }
 
 impl Tile {
-    fn image(&self) -> Result<DynamicImage> {
-        let image = image::open(&self.snapshot.path)
-            .with_context(|| format!("reading stage image {}", self.snapshot.path.display()))?;
-        Ok(if self.cropped {
+    fn image(&self) -> Result<Option<DynamicImage>> {
+        let Some(snapshot) = &self.snapshot else {
+            return Ok(None);
+        };
+        let image = image::open(&snapshot.path)
+            .with_context(|| format!("reading stage image {}", snapshot.path.display()))?;
+        Ok(Some(if self.cropped {
             image.crop_imm(self.crop[0], self.crop[1], self.crop[2], self.crop[3])
         } else {
             image
-        })
+        }))
     }
 }
 
@@ -90,11 +93,11 @@ fn tile(snapshot: &Snapshot, label: String, crop: [u32; 4], cropped: bool) -> Re
     }
     Ok(Tile {
         label,
-        snapshot: Snapshot {
+        snapshot: Some(Snapshot {
             path: snapshot.path.clone(),
             width: snapshot.width,
             height: snapshot.height,
-        },
+        }),
         crop,
         cropped,
     })
@@ -169,8 +172,9 @@ fn escape(s: &str) -> String {
 }
 
 fn difference(a: &Tile, b: &Tile) -> Result<Option<(RgbImage, f64, f64)>> {
-    let a_image = a.image()?;
-    let b_image = b.image()?;
+    let (Some(a_image), Some(b_image)) = (a.image()?, b.image()?) else {
+        return Ok(None);
+    };
     if a.cropped != b.cropped
         || a_image.width() != b_image.width()
         || a_image.height() != b_image.height()
@@ -239,8 +243,22 @@ fn html(
             escape(&variants[row_index].label)
         )?;
         for (i, tile) in row.iter().enumerate() {
-            let image = display_image(&tile.image()?, 1200, 1200);
-            write!(out, "<td><small>{}</small><div class=\"mode image\"><img alt=\"Stage image\" src=\"data:image/png;base64,{}\"></div>", escape(&tile.label), png_data(&image)?)?;
+            write!(
+                out,
+                "<td><small>{}</small><div class=\"mode image\">",
+                escape(&tile.label)
+            )?;
+            if let Some(image) = tile.image()? {
+                let image = display_image(&image, 1200, 1200);
+                write!(
+                    out,
+                    "<img alt=\"Stage image\" src=\"data:image/png;base64,{}\">",
+                    png_data(&image)?
+                )?;
+            } else {
+                write!(out, "<p>Not available</p>")?;
+            }
+            write!(out, "</div>")?;
             diff_html(
                 out,
                 "baseline",
@@ -330,6 +348,30 @@ pub(super) fn write(
                 Ok(())
             },
         )?;
+        if row == 0 {
+            let unavailable = match processed.get(args.part - 1) {
+                None => Some(format!("part {} does not exist", args.part)),
+                Some(page) if !crop_fits(crop, &page.image) => {
+                    Some("crop is outside the baseline output".to_string())
+                }
+                _ => None,
+            };
+            if let Some(reason) = unavailable {
+                println!("#1 {} (unavailable: {reason})", variant.label);
+                rows.push(
+                    columns
+                        .iter()
+                        .map(|column| Tile {
+                            label: format!("{column}: baseline unavailable: {reason}"),
+                            snapshot: None,
+                            crop,
+                            cropped: false,
+                        })
+                        .collect(),
+                );
+                continue;
+            }
+        }
         let lineage =
             lineage(&stages, args.part - 1).with_context(|| format!("combination {}", row + 1))?;
         let last_geometry = variant
@@ -451,8 +493,10 @@ pub(super) fn write(
             for (line, text) in lines(&label, text_width).iter().enumerate() {
                 draw_text(&mut sheet, text, x, y + 4 + line as u32 * 10);
             }
-            let image = display_image(&t.image()?, tile_width, crop[3]);
-            imageops::replace(&mut sheet, &image, i64::from(x), i64::from(y + header));
+            if let Some(image) = t.image()? {
+                let image = display_image(&image, tile_width, crop[3]);
+                imageops::replace(&mut sheet, &image, i64::from(x), i64::from(y + header));
+            }
         }
     }
     let sheet_path = temporary.path().join("sheet.png");

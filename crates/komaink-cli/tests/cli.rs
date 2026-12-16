@@ -256,7 +256,7 @@ fn benchmark_stages_tracks_variants_and_split_parts() {
     assert!(report.contains("Mean luma difference:"));
     assert!(report.contains("full page"));
     let cells: Vec<&str> = report.split("<td>").skip(1).collect();
-    assert_eq!(cells.len(), 12);
+    assert_eq!(cells.len(), 18);
     let image_at = |cell: &str| {
         let data = cell
             .split("data:image/png;base64,")
@@ -271,10 +271,151 @@ fn benchmark_stages_tracks_variants_and_split_parts() {
     };
     assert!(image_at(cells[0]) == image_at(cells[6]));
     assert!(image_at(cells[1]) == image_at(cells[7]));
-    assert!(image_at(cells[2]) != image_at(cells[8]));
-    assert!(image_at(cells[5]) != image_at(cells[11]));
+    assert!(image_at(cells[8]) != image_at(cells[14]));
+    assert!(image_at(cells[11]) != image_at(cells[17]));
     let source = image_at(cells[0]);
     assert_eq!((source.width(), source.height()), (800, 600));
+}
+
+#[test]
+fn benchmark_stages_adds_disabled_baseline_and_enables_varied_step() {
+    let env = Env::new();
+    make_cbz(&env.p("vol.cbz"));
+    let html = env.p("stages.html");
+    let config = env.p("baseline.toml");
+    komaink(env.dir.path())
+        .args([
+            "benchmark",
+            "--stages",
+            "-p",
+            "kobo-sage",
+            "--width",
+            "400",
+            "--height",
+            "600",
+            "--pipeline",
+            "denoise,resize",
+            "--no-step",
+            "denoise",
+            "--vary",
+            "denoise.radius=1,2,3",
+            "--crop",
+            "40,60,80,80",
+            "--html",
+        ])
+        .arg(&html)
+        .arg("-o")
+        .arg(env.p("stages.png"))
+        .arg(env.p("vol.cbz"))
+        .write_stdin(format!("1\nbaseline-profile\n{}\n", config.display()))
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("#1 baseline: denoise disabled"))
+        .stdout(predicate::str::contains("#4 denoise.radius=3"));
+    let report = std::fs::read_to_string(html).unwrap();
+    let cells: Vec<&str> = report.split("<td>").skip(1).collect();
+    assert_eq!(cells.len(), 16);
+    assert!(cells[1].contains("denoise (disabled)"));
+    assert!(cells[5].contains("enabled=true*"));
+    let pixels = |cell: &str| {
+        let data = cell
+            .split("data:image/png;base64,")
+            .nth(1)
+            .unwrap()
+            .split('"')
+            .next()
+            .unwrap();
+        image::load_from_memory(&STANDARD.decode(data).unwrap())
+            .unwrap()
+            .to_rgb8()
+    };
+    assert!(pixels(cells[1]) != pixels(cells[5]));
+    let config: toml::Value = toml::from_str(&std::fs::read_to_string(config).unwrap()).unwrap();
+    assert_eq!(
+        config["profiles"]["baseline-profile"]["pipeline"]["step"][0]["enabled"].as_bool(),
+        Some(false)
+    );
+}
+
+#[test]
+fn benchmark_stages_allows_missing_baseline_part() {
+    let env = Env::new();
+    make_cbz(&env.p("vol.cbz"));
+    let html = env.p("split.html");
+    komaink(env.dir.path())
+        .args([
+            "benchmark",
+            "--stages",
+            "-p",
+            "kobo-sage",
+            "--page",
+            "3",
+            "--part",
+            "2",
+            "--pipeline",
+            "split,resize",
+            "--vary",
+            "split.ratio=1.0,1.1",
+            "--crop",
+            "0,0,40,40",
+            "--html",
+        ])
+        .arg(&html)
+        .arg("-o")
+        .arg(env.p("split.png"))
+        .arg(env.p("vol.cbz"))
+        .write_stdin("0\n")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "baseline: split disabled (unavailable: part 2 does not exist)",
+        ));
+    let report = std::fs::read_to_string(html).unwrap();
+    let cells: Vec<&str> = report.split("<td>").skip(1).collect();
+    assert_eq!(cells.len(), 12);
+    assert!(cells[0].contains("baseline unavailable: part 2 does not exist"));
+    assert!(!cells[0].contains("data:image/png;base64,"));
+    assert!(cells[4].contains("data:image/png;base64,"));
+}
+
+#[test]
+fn benchmark_stages_allows_baseline_crop_outside_unresized_image() {
+    let env = Env::new();
+    make_cbz(&env.p("vol.cbz"));
+    let html = env.p("resize.html");
+    komaink(env.dir.path())
+        .args([
+            "benchmark",
+            "--stages",
+            "-p",
+            "kobo-sage",
+            "--width",
+            "800",
+            "--height",
+            "1200",
+            "--pipeline",
+            "resize",
+            "--vary",
+            "resize.filter=nearest,triangle",
+            "--crop",
+            "500,650,40,40",
+            "--html",
+        ])
+        .arg(&html)
+        .arg("-o")
+        .arg(env.p("resize.png"))
+        .arg(env.p("vol.cbz"))
+        .write_stdin("0\n")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "baseline: resize disabled (unavailable: crop is outside the baseline output)",
+        ));
+    let report = std::fs::read_to_string(html).unwrap();
+    let cells: Vec<&str> = report.split("<td>").skip(1).collect();
+    assert_eq!(cells.len(), 9);
+    assert!(cells[0].contains("baseline unavailable: crop is outside the baseline output"));
+    assert!(cells[3].contains("data:image/png;base64,"));
 }
 
 #[test]
@@ -305,8 +446,8 @@ fn benchmark_stages_aligns_disabled_steps_and_checks_arguments() {
         .success();
     let report = std::fs::read_to_string(html).unwrap();
     assert!(report.contains("levels (disabled)"));
-    assert!(report.contains("enabled=false*"));
-    assert_eq!(report.matches("<td>").count(), 8);
+    assert!(report.contains("enabled=true*"));
+    assert_eq!(report.matches("<td>").count(), 12);
 
     komaink(env.dir.path())
         .args([
@@ -403,9 +544,9 @@ fn benchmark_stages_handles_more_than_100_million_source_pixels() {
         .write_stdin("0\n")
         .assert()
         .success()
-        .stdout(predicate::str::contains("#3 grayscale.tolerance=3"));
+        .stdout(predicate::str::contains("#4 grayscale.tolerance=3"));
     let report = std::fs::read_to_string(env.p("stages.html")).unwrap();
-    assert_eq!(report.matches("<td>").count(), 21);
+    assert_eq!(report.matches("<td>").count(), 28);
     assert!(report.contains("2600x2600"));
     assert!(env.p("stages.png").is_file());
 }

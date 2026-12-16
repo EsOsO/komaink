@@ -180,7 +180,17 @@ komaink benchmark vol.cbz -p kobo-sage --page 5 \
 
 `--stages` makes a PNG with one row per parameter combination and one
 column for the source, each step enabled in at least one combination, and
-the encoded output. A disabled step passes the image through. Labels show
+the encoded output. The first row is a baseline with all steps named by
+`--vary` disabled. For example, `--vary denoise.radius=1,2,3` gives four
+rows: denoise disabled, then radius 1, 2, and 3. Other steps retain their
+settings. If several steps are varied, the baseline disables all of them.
+If a step name occurs more than once, `--vary` and the baseline affect its
+first occurrence only.
+In the other rows, varied steps are enabled even if the selected pipeline or
+`--no-step` disabled them, unless `--vary` sets their `enabled` parameter.
+The same row numbers are used when selecting a profile to save.
+
+A disabled step passes the image through. Labels show
 the parameters, image dimensions, and step time; `*` marks a parameter that
 differs from combination #1. Defaults shown as `<profile>` depend on the
 selected profile. The time covers the step for all its input pages. It
@@ -188,7 +198,10 @@ excludes the time needed to save stage images. `--columns` has no effect in
 this mode.
 
 The selected `--part` follows its ancestors back through split steps.
-Every combination must produce that part. The crop uses final-output pixel
+Every requested combination must produce that part. If the disabled
+baseline cannot produce it, or if the crop does not fit its output, its row
+and baseline differences show as unavailable; the other rows still work.
+The crop uses final-output pixel
 coordinates after the last enabled geometry step (`split`, `autocrop`,
 `resize`, or `upscale-ai`). Earlier stages show the full page scaled to fit
 the tile. The crop must fit every cropped stage. If combinations change
@@ -204,7 +217,8 @@ regions differ, no difference is shown. Difference metrics do not indicate
 whether pixels correspond to the same source content. The HTML images are
 reduced to at most 1200 pixels on each side, but the metrics use the original
 region. The PNG and HTML do not include disabled steps that are disabled in
-every combination. Stage images use temporary disk space and are removed
+every combination. The 256-combination limit excludes the baseline row.
+Stage images use temporary disk space and are removed
 when the command finishes. Set `TMPDIR` to select the temporary directory.
 The PNG remains limited to 100 million pixels. Neither output overwrites an
 existing file.

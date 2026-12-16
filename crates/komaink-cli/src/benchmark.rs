@@ -13,7 +13,7 @@ use komaink_core::discover::discover;
 use komaink_core::encode::encode;
 use komaink_core::metadata::{infer_from_filename, resolve_direction, ComicInfo};
 use komaink_core::page::{Page, PageContext};
-use komaink_core::pipeline::{parse_set_arg, Pipeline, PipelineSpec, StepSpec};
+use komaink_core::pipeline::{parse_set_arg, Pipeline, PipelineOverride, PipelineSpec, StepSpec};
 use komaink_core::profile::ProfileRegistry;
 
 use crate::args::BenchmarkArgs;
@@ -66,6 +66,47 @@ fn variants(base: &PipelineSpec, args: &[String]) -> Result<Vec<Variant>> {
         result = next;
     }
     Ok(result)
+}
+
+fn stage_variants(base: &PipelineSpec, args: &[String]) -> Result<Vec<Variant>> {
+    let mut names = Vec::new();
+    let mut explicitly_enabled = HashSet::new();
+    for arg in args {
+        let PipelineOverride::Set { name, key, .. } = parse_set_arg(arg)? else {
+            unreachable!("parse_set_arg only returns Set");
+        };
+        if key == "enabled" {
+            explicitly_enabled.insert(name.clone());
+        }
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+
+    let mut enabled = base.clone();
+    for name in &names {
+        if !explicitly_enabled.contains(name) {
+            if let Some(step) = enabled.step.iter_mut().find(|step| &step.name == name) {
+                step.enabled = true;
+            }
+        }
+    }
+    let mut variants = variants(&enabled, args)?;
+    let mut baseline = enabled;
+    for name in &names {
+        if let Some(step) = baseline.step.iter_mut().find(|step| &step.name == name) {
+            step.enabled = false;
+        }
+    }
+    let label = format!("baseline: {} disabled", names.join(", "));
+    variants.insert(
+        0,
+        Variant {
+            pipeline: baseline,
+            label,
+        },
+    );
+    Ok(variants)
 }
 
 fn crop_rect(value: &str) -> Result<[u32; 4]> {
@@ -140,7 +181,11 @@ pub fn run(cfg: &Config, registry: &ProfileRegistry, args: BenchmarkArgs) -> Res
     {
         bail!("benchmark output must have a .png extension");
     }
-    let variants = variants(&opts.pipeline, &args.vary)?;
+    let variants = if args.stages {
+        stage_variants(&opts.pipeline, &args.vary)?
+    } else {
+        variants(&opts.pipeline, &args.vary)?
+    };
     let source = match discover(&args.input)?.into_iter().next() {
         Some(v) => v.source,
         None if args.input.is_dir() => VolumeSource::directory(&args.input),
@@ -345,4 +390,44 @@ pub fn run(cfg: &Config, registry: &ProfileRegistry, args: BenchmarkArgs) -> Res
         println!("Warning: a global pipeline in another config overrides this profile pipeline.");
     }
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stage_baseline_disables_each_varied_step() {
+        let base = PipelineSpec {
+            step: vec![StepSpec::new("denoise").disabled(), StepSpec::new("levels")],
+        };
+        let values = vec!["denoise.radius=1,2".into(), "levels.gamma=1,2".into()];
+        let result = stage_variants(&base, &values).unwrap();
+        assert_eq!(result.len(), 5);
+        assert_eq!(result[0].label, "baseline: denoise, levels disabled");
+        assert!(result[0].pipeline.step.iter().all(|step| !step.enabled));
+        assert!(result[1..]
+            .iter()
+            .all(|v| v.pipeline.step.iter().all(|step| step.enabled)));
+    }
+
+    #[test]
+    fn stage_variants_respect_explicit_enabled_values() {
+        let base = PipelineSpec {
+            step: vec![StepSpec::new("denoise"), StepSpec::new("denoise")],
+        };
+        let values = vec![
+            "denoise.enabled=false,true".into(),
+            "denoise.radius=1,3".into(),
+        ];
+        let result = stage_variants(&base, &values).unwrap();
+        assert_eq!(
+            result
+                .iter()
+                .map(|v| v.pipeline.step[0].enabled)
+                .collect::<Vec<_>>(),
+            vec![false, false, false, true, true]
+        );
+        assert!(result.iter().all(|v| v.pipeline.step[1].enabled));
+    }
 }
