@@ -183,9 +183,9 @@ column for the source, each step enabled in at least one combination, and
 the encoded output. A disabled step passes the image through. Labels show
 the parameters, image dimensions, and step time; `*` marks a parameter that
 differs from combination #1. Defaults shown as `<profile>` depend on the
-selected profile. The time covers the step for all its input pages and
-includes the copies needed to record the trace. `--columns` has no effect
-in this mode.
+selected profile. The time covers the step for all its input pages. It
+excludes the time needed to save stage images. `--columns` has no effect in
+this mode.
 
 The selected `--part` follows its ancestors back through split steps.
 Every combination must produce that part. The crop uses final-output pixel
@@ -204,8 +204,10 @@ regions differ, no difference is shown. Difference metrics do not indicate
 whether pixels correspond to the same source content. The HTML images are
 reduced to at most 1200 pixels on each side, but the metrics use the original
 region. The PNG and HTML do not include disabled steps that are disabled in
-every combination. The report retains at most 100 million stage pixels and
-does not overwrite existing files.
+every combination. Stage images use temporary disk space and are removed
+when the command finishes. Set `TMPDIR` to select the temporary directory.
+The PNG remains limited to 100 million pixels. Neither output overwrites an
+existing file.
 
 ## profiles
 

@@ -333,11 +333,14 @@ fn benchmark_stages_aligns_disabled_steps_and_checks_arguments() {
 fn benchmark_stages_rejects_missing_part_and_crop_without_output() {
     let env = Env::new();
     make_cbz(&env.p("vol.cbz"));
+    let temp_dir = env.p("temp");
+    std::fs::create_dir(&temp_dir).unwrap();
     for (part, crop, message) in [
         ("2", "0,0,40,40", "part 2 does not exist"),
         ("1", "390,590,40,40", "crop is outside"),
     ] {
         komaink(env.dir.path())
+            .env("TMPDIR", &temp_dir)
             .args([
                 "benchmark",
                 "--stages",
@@ -363,7 +366,48 @@ fn benchmark_stages_rejects_missing_part_and_crop_without_output() {
             .stderr(predicate::str::contains(message));
         assert!(!env.p("bad.png").exists());
         assert!(!env.p("bad.html").exists());
+        assert!(std::fs::read_dir(&temp_dir).unwrap().next().is_none());
     }
+}
+
+#[test]
+fn benchmark_stages_handles_more_than_100_million_source_pixels() {
+    let env = Env::new();
+    let input = env.p("input");
+    std::fs::create_dir(&input).unwrap();
+    GrayImage::from_pixel(2600, 2600, Luma([128]))
+        .save(input.join("page.png"))
+        .unwrap();
+    komaink(env.dir.path())
+        .args([
+            "benchmark",
+            "--stages",
+            "-p",
+            "kobo-sage",
+            "--width",
+            "100",
+            "--height",
+            "100",
+            "--pipeline",
+            "grayscale,grayscale,grayscale,grayscale,resize",
+            "--vary",
+            "grayscale.tolerance=1,2,3",
+            "--crop",
+            "0,0,20,20",
+            "--html",
+        ])
+        .arg(env.p("stages.html"))
+        .arg("-o")
+        .arg(env.p("stages.png"))
+        .arg(input)
+        .write_stdin("0\n")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("#3 grayscale.tolerance=3"));
+    let report = std::fs::read_to_string(env.p("stages.html")).unwrap();
+    assert_eq!(report.matches("<td>").count(), 21);
+    assert!(report.contains("2600x2600"));
+    assert!(env.p("stages.png").is_file());
 }
 
 #[test]

@@ -1,6 +1,7 @@
-use std::fs::OpenOptions;
-use std::io::{BufWriter, Cursor, Write};
-use std::time::Instant;
+use std::fs::{File, OpenOptions};
+use std::io::{self, BufReader, BufWriter, Cursor, Write};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -10,12 +11,58 @@ use komaink_core::page::{Page, PageContext};
 use komaink_core::pipeline::Pipeline;
 use komaink_core::steps::step_info;
 
-use super::{crop_fits, draw_text, lines, BenchmarkArgs, Variant, MAX_PIXELS};
+use super::{draw_text, lines, BenchmarkArgs, Variant, MAX_PIXELS};
 
 struct Tile {
     label: String,
-    image: DynamicImage,
+    snapshot: Snapshot,
+    crop: [u32; 4],
     cropped: bool,
+}
+
+struct Snapshot {
+    path: PathBuf,
+    width: u32,
+    height: u32,
+}
+
+struct CapturedStage {
+    spec_index: Option<usize>,
+    pages: Vec<Snapshot>,
+    parents: Vec<usize>,
+    elapsed: Duration,
+}
+
+fn lineage(stages: &[CapturedStage], part: usize) -> Result<Vec<usize>> {
+    let last = stages.last().expect("capture includes source");
+    if part >= last.pages.len() {
+        bail!(
+            "part {} does not exist (pipeline produced {} images)",
+            part + 1,
+            last.pages.len()
+        );
+    }
+    let mut indices = vec![0; stages.len()];
+    let mut current = part;
+    for i in (0..stages.len()).rev() {
+        indices[i] = current;
+        if i > 0 {
+            current = stages[i].parents[current];
+        }
+    }
+    Ok(indices)
+}
+
+impl Tile {
+    fn image(&self) -> Result<DynamicImage> {
+        let image = image::open(&self.snapshot.path)
+            .with_context(|| format!("reading stage image {}", self.snapshot.path.display()))?;
+        Ok(if self.cropped {
+            image.crop_imm(self.crop[0], self.crop[1], self.crop[2], self.crop[3])
+        } else {
+            image
+        })
+    }
 }
 
 fn display_image(image: &DynamicImage, width: u32, height: u32) -> RgbImage {
@@ -26,23 +73,53 @@ fn display_image(image: &DynamicImage, width: u32, height: u32) -> RgbImage {
     }
 }
 
-fn tile(image: &DynamicImage, label: String, crop: [u32; 4], cropped: bool) -> Result<Tile> {
-    let image = if cropped {
-        if !crop_fits(crop, image) {
-            bail!(
-                "crop is outside {label} ({}x{})",
-                image.width(),
-                image.height()
-            );
-        }
-        image.crop_imm(crop[0], crop[1], crop[2], crop[3])
-    } else {
-        image.clone()
-    };
+fn tile(snapshot: &Snapshot, label: String, crop: [u32; 4], cropped: bool) -> Result<Tile> {
+    if cropped
+        && (crop[0]
+            .checked_add(crop[2])
+            .map_or(true, |x| x > snapshot.width)
+            || crop[1]
+                .checked_add(crop[3])
+                .map_or(true, |y| y > snapshot.height))
+    {
+        bail!(
+            "crop is outside {label} ({}x{})",
+            snapshot.width,
+            snapshot.height
+        );
+    }
     Ok(Tile {
         label,
-        image,
+        snapshot: Snapshot {
+            path: snapshot.path.clone(),
+            width: snapshot.width,
+            height: snapshot.height,
+        },
+        crop,
         cropped,
+    })
+}
+
+fn save_snapshot(image: &DynamicImage, path: &Path) -> komaink_core::Result<Snapshot> {
+    let file = File::create(path).map_err(|source| komaink_core::Error::Io {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    let mut writer = BufWriter::new(file);
+    image
+        .write_to(&mut writer, image::ImageFormat::Png)
+        .map_err(|source| komaink_core::Error::Image {
+            context: format!("writing stage image {}", path.display()),
+            source,
+        })?;
+    writer.flush().map_err(|source| komaink_core::Error::Io {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    Ok(Snapshot {
+        path: path.to_path_buf(),
+        width: image.width(),
+        height: image.height(),
     })
 }
 
@@ -91,15 +168,17 @@ fn escape(s: &str) -> String {
         .replace('\'', "&#39;")
 }
 
-fn difference(a: &Tile, b: &Tile) -> Option<(RgbImage, f64, f64)> {
+fn difference(a: &Tile, b: &Tile) -> Result<Option<(RgbImage, f64, f64)>> {
+    let a_image = a.image()?;
+    let b_image = b.image()?;
     if a.cropped != b.cropped
-        || a.image.width() != b.image.width()
-        || a.image.height() != b.image.height()
+        || a_image.width() != b_image.width()
+        || a_image.height() != b_image.height()
     {
-        return None;
+        return Ok(None);
     }
-    let a = a.image.to_luma8();
-    let b = b.image.to_luma8();
+    let a = a_image.to_luma8();
+    let b = b_image.to_luma8();
     let mut heat = RgbImage::new(a.width(), a.height());
     let mut total = 0u64;
     let mut changed = 0u64;
@@ -111,52 +190,59 @@ fn difference(a: &Tile, b: &Tile) -> Option<(RgbImage, f64, f64)> {
     }
     let pixels = u64::from(a.width()) * u64::from(a.height());
     if pixels == 0 {
-        return None;
+        return Ok(None);
     }
-    Some((
+    Ok(Some((
         heat,
         total as f64 / pixels as f64,
         100.0 * changed as f64 / pixels as f64,
-    ))
+    )))
 }
 
-fn diff_html(out: &mut String, class: &str, a: &Tile, b: Option<&Tile>) -> Result<()> {
-    out.push_str(&format!("<div class=\"mode {class}\">"));
-    match b.and_then(|b| difference(a, b)) {
+fn diff_html(out: &mut impl Write, class: &str, a: &Tile, b: Option<&Tile>) -> Result<()> {
+    write!(out, "<div class=\"mode {class}\">")?;
+    match b.map(|b| difference(a, b)).transpose()?.flatten() {
         Some((image, mean, changed)) => {
             let image = display_image(&DynamicImage::ImageRgb8(image), 1200, 1200);
-            out.push_str(&format!("<img alt=\"Difference heatmap\" src=\"data:image/png;base64,{}\"><p>Mean luma difference: {mean:.2}/255; changed pixels: {changed:.2}%</p>", png_data(&image)?));
+            write!(out, "<img alt=\"Difference heatmap\" src=\"data:image/png;base64,{}\"><p>Mean luma difference: {mean:.2}/255; changed pixels: {changed:.2}%</p>", png_data(&image)?)?;
         }
-        None => {
-            out.push_str("<p>Not available: no reference or image dimensions/regions differ.</p>")
-        }
+        None => write!(
+            out,
+            "<p>Not available: no reference or image dimensions/regions differ.</p>"
+        )?,
     }
-    out.push_str("</div>");
+    write!(out, "</div>")?;
     Ok(())
 }
 
-fn html(rows: &[Vec<Tile>], variants: &[Variant], columns: &[String]) -> Result<String> {
-    let mut out = String::from(
+fn html(
+    out: &mut impl Write,
+    rows: &[Vec<Tile>],
+    variants: &[Variant],
+    columns: &[String],
+) -> Result<()> {
+    out.write_all(
         r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><title>KomaInk stages</title>
 <style>body{font-family:sans-serif}table{border-collapse:collapse}td,th{border:1px solid #aaa;vertical-align:top;padding:8px;min-width:200px}img{max-width:300px;max-height:300px;cursor:zoom-in}dialog img{max-width:90vw;max-height:85vh}.mode{display:none}body.image .image,body.baseline .baseline,body.previous .previous{display:block}small{white-space:pre-wrap}</style></head>
 <body class="image"><h1>Pipeline stages</h1><p>Differences use unscaled luma pixels. Red is amplified 4x. Equal coordinates may refer to different content after geometry changes.</p>
-<label for="mode">View: </label><select id="mode"><option value="image">Image</option><option value="baseline">Diff vs variant #1</option><option value="previous">Diff vs previous stage</option></select><table><thead><tr><th>Variant</th>"#,
-    );
+<label for="mode">View: </label><select id="mode"><option value="image">Image</option><option value="baseline">Diff vs variant #1</option><option value="previous">Diff vs previous stage</option></select><table><thead><tr><th>Variant</th>"#.as_bytes(),
+    )?;
     for column in columns {
-        out.push_str(&format!("<th>{}</th>", escape(column)));
+        write!(out, "<th>{}</th>", escape(column))?;
     }
-    out.push_str("</tr></thead><tbody>");
+    write!(out, "</tr></thead><tbody>")?;
     for (row_index, row) in rows.iter().enumerate() {
-        out.push_str(&format!(
+        write!(
+            out,
             "<tr><th>#{0} {1}</th>",
             row_index + 1,
             escape(&variants[row_index].label)
-        ));
+        )?;
         for (i, tile) in row.iter().enumerate() {
-            let image = display_image(&tile.image, 1200, 1200);
-            out.push_str(&format!("<td><small>{}</small><div class=\"mode image\"><img alt=\"Stage image\" src=\"data:image/png;base64,{}\"></div>", escape(&tile.label), png_data(&image)?));
+            let image = display_image(&tile.image()?, 1200, 1200);
+            write!(out, "<td><small>{}</small><div class=\"mode image\"><img alt=\"Stage image\" src=\"data:image/png;base64,{}\"></div>", escape(&tile.label), png_data(&image)?)?;
             diff_html(
-                &mut out,
+                out,
                 "baseline",
                 tile,
                 if row_index == 0 {
@@ -166,17 +252,17 @@ fn html(rows: &[Vec<Tile>], variants: &[Variant], columns: &[String]) -> Result<
                 },
             )?;
             diff_html(
-                &mut out,
+                out,
                 "previous",
                 tile,
                 i.checked_sub(1).map(|previous| &row[previous]),
             )?;
-            out.push_str("</td>");
+            write!(out, "</td>")?;
         }
-        out.push_str("</tr>");
+        write!(out, "</tr>")?;
     }
-    out.push_str(r#"</tbody></table><dialog id="zoom"><img alt="Enlarged image"></dialog><script>document.getElementById('mode').onchange=e=>document.body.className=e.target.value;const d=document.getElementById('zoom');document.querySelectorAll('td img').forEach(i=>i.onclick=()=>{d.querySelector('img').src=i.src;d.showModal()});d.onclick=()=>d.close()</script></body></html>"#);
-    Ok(out)
+    out.write_all(r#"</tbody></table><dialog id="zoom"><img alt="Enlarged image"></dialog><script>document.getElementById('mode').onchange=e=>document.body.className=e.target.value;const d=document.getElementById('zoom');document.querySelectorAll('td img').forEach(i=>i.onclick=()=>{d.querySelector('img').src=i.src;d.showModal()});d.onclick=()=>d.close()</script></body></html>"#.as_bytes())?;
+    Ok(())
 }
 
 pub(super) fn write(
@@ -218,15 +304,34 @@ pub(super) fn write(
     }));
     columns.push("Encoded".into());
     let mut rows = Vec::new();
-    let mut stored_pixels = 0u64;
+    let temporary = tempfile::tempdir().context("creating temporary stage directory")?;
     for (row, variant) in variants.iter().enumerate() {
         let pipeline = Pipeline::build(&variant.pipeline)
             .with_context(|| format!("invalid combination: {}", variant.label))?;
         let image = image::load_from_memory(raw).context("decoding source page")?;
-        let trace = pipeline.run_traced(Page::new(image), ctx)?;
-        let lineage = trace
-            .lineage(args.part - 1)
-            .with_context(|| format!("combination {}", row + 1))?;
+        let mut stages = Vec::new();
+        let processed = pipeline.run_observed(
+            Page::new(image),
+            ctx,
+            |spec_index, pages, parents, elapsed| {
+                let mut snapshots = Vec::with_capacity(pages.len());
+                for (part, page) in pages.iter().enumerate() {
+                    let path = temporary
+                        .path()
+                        .join(format!("{row}-{}-{part}.png", stages.len()));
+                    snapshots.push(save_snapshot(&page.image, &path)?);
+                }
+                stages.push(CapturedStage {
+                    spec_index,
+                    pages: snapshots,
+                    parents: parents.to_vec(),
+                    elapsed,
+                });
+                Ok(())
+            },
+        )?;
+        let lineage =
+            lineage(&stages, args.part - 1).with_context(|| format!("combination {}", row + 1))?;
         let last_geometry = variant
             .pipeline
             .step
@@ -236,14 +341,14 @@ pub(super) fn write(
             .map(|(i, _)| i)
             .next_back();
         let mut tiles = Vec::new();
-        let source = &trace.stages[0].pages[lineage[0]].image;
+        let source = &stages[0].pages[lineage[0]];
         let crop_source = last_geometry.is_none();
         tiles.push(tile(
             source,
             format!(
                 "Source {}x{}{}",
-                source.width(),
-                source.height(),
+                source.width,
+                source.height,
                 if crop_source { " crop" } else { " full page" }
             ),
             crop,
@@ -254,10 +359,10 @@ pub(super) fn write(
             let spec = &variant.pipeline.step[index];
             if spec.enabled {
                 stage_index += 1;
-                debug_assert_eq!(trace.stages[stage_index].spec_index, Some(index));
+                debug_assert_eq!(stages[stage_index].spec_index, Some(index));
             }
-            let stage = &trace.stages[stage_index];
-            let image = &stage.pages[lineage[stage_index]].image;
+            let stage = &stages[stage_index];
+            let image = &stage.pages[lineage[stage_index]];
             let cropped = last_geometry.map_or(true, |last| index >= last);
             let time = if spec.enabled {
                 stage.elapsed.as_secs_f64() * 1000.0
@@ -267,21 +372,24 @@ pub(super) fn write(
             let label = format!(
                 "{} | {}x{} | {:.3} ms | {}",
                 step_label(spec, &variants[0].pipeline.step[index]),
-                image.width(),
-                image.height(),
+                image.width,
+                image.height,
                 time,
                 if cropped { "crop" } else { "full page" }
             );
             tiles.push(tile(image, label, crop, cropped)?);
         }
-        let stage = trace.stages.last().expect("trace includes source");
-        let image = &stage.pages[args.part - 1].image;
+        let image = &processed[args.part - 1].image;
         let start = Instant::now();
         let encoded = encode(image, encode_opts)?;
         let elapsed = start.elapsed().as_secs_f64() * 1000.0;
         let decoded = image::load_from_memory(&encoded.bytes).context("decoding encoded image")?;
-        tiles.push(tile(
+        let encoded_snapshot = save_snapshot(
             &decoded,
+            &temporary.path().join(format!("{row}-encoded.png")),
+        )?;
+        tiles.push(tile(
+            &encoded_snapshot,
             format!(
                 "Encoded {} {}x{} | {:.3} ms",
                 encoded.ext,
@@ -292,12 +400,13 @@ pub(super) fn write(
             crop,
             true,
         )?);
-        for t in &tiles {
-            stored_pixels = stored_pixels
-                .saturating_add(u64::from(t.image.width()) * u64::from(t.image.height()));
-        }
-        if stored_pixels > MAX_PIXELS {
-            bail!("stage images exceed {MAX_PIXELS} pixels; use fewer variants or smaller input");
+        for (stage, &selected) in stages.iter().zip(&lineage) {
+            for (index, snapshot) in stage.pages.iter().enumerate() {
+                if index != selected {
+                    std::fs::remove_file(&snapshot.path)
+                        .with_context(|| format!("removing {}", snapshot.path.display()))?;
+                }
+            }
         }
         println!("#{} {}", row + 1, variant.label);
         rows.push(tiles);
@@ -342,30 +451,36 @@ pub(super) fn write(
             for (line, text) in lines(&label, text_width).iter().enumerate() {
                 draw_text(&mut sheet, text, x, y + 4 + line as u32 * 10);
             }
-            let image = display_image(&t.image, tile_width, crop[3]);
+            let image = display_image(&t.image()?, tile_width, crop[3]);
             imageops::replace(&mut sheet, &image, i64::from(x), i64::from(y + header));
         }
     }
-    let html = args
-        .html
-        .as_ref()
-        .map(|_| html(&rows, variants, &columns))
-        .transpose()?;
+    let sheet_path = temporary.path().join("sheet.png");
+    let mut sheet_file = BufWriter::new(File::create(&sheet_path)?);
+    DynamicImage::ImageRgb8(sheet).write_to(&mut sheet_file, image::ImageFormat::Png)?;
+    sheet_file.flush()?;
+    drop(sheet_file);
+    let html_path = temporary.path().join("report.html");
+    if args.html.is_some() {
+        let mut report = BufWriter::new(File::create(&html_path)?);
+        html(&mut report, &rows, variants, &columns)?;
+        report.flush()?;
+    }
     let file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&args.output)
         .with_context(|| format!("creating {}", args.output.display()))?;
     let mut writer = BufWriter::new(file);
-    DynamicImage::ImageRgb8(sheet).write_to(&mut writer, image::ImageFormat::Png)?;
+    io::copy(&mut BufReader::new(File::open(sheet_path)?), &mut writer)?;
     writer.flush()?;
-    if let (Some(path), Some(html)) = (&args.html, html) {
+    if let Some(path) = &args.html {
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(path)
             .with_context(|| format!("creating {}", path.display()))?;
-        file.write_all(html.as_bytes())?;
+        io::copy(&mut BufReader::new(File::open(html_path)?), &mut file)?;
         println!("HTML report written to {}", path.display());
     }
     Ok(())
@@ -377,26 +492,33 @@ mod tests {
 
     #[test]
     fn difference_uses_unscaled_luma_and_rejects_mismatched_regions() {
-        let a = Tile {
-            label: String::new(),
-            image: DynamicImage::ImageRgb8(RgbImage::from_pixel(2, 1, Rgb([10, 10, 10]))),
-            cropped: true,
-        };
-        let mut b = Tile {
-            label: String::new(),
-            image: a.image.clone(),
-            cropped: true,
-        };
-        b.image
+        let dir = tempfile::tempdir().unwrap();
+        let image = DynamicImage::ImageRgb8(RgbImage::from_pixel(2, 1, Rgb([10, 10, 10])));
+        let mut other = image.clone();
+        other
             .as_mut_rgb8()
             .unwrap()
             .put_pixel(0, 0, Rgb([20, 20, 20]));
-        let (heat, mean, changed) = difference(&a, &b).unwrap();
+        let a = tile(
+            &save_snapshot(&image, &dir.path().join("a.png")).unwrap(),
+            String::new(),
+            [0, 0, 2, 1],
+            true,
+        )
+        .unwrap();
+        let mut b = tile(
+            &save_snapshot(&other, &dir.path().join("b.png")).unwrap(),
+            String::new(),
+            [0, 0, 2, 1],
+            true,
+        )
+        .unwrap();
+        let (heat, mean, changed) = difference(&a, &b).unwrap().unwrap();
         assert_eq!(heat.get_pixel(0, 0), &Rgb([40, 0, 0]));
         assert_eq!(heat.get_pixel(1, 0), &Rgb([0, 0, 0]));
         assert_eq!(mean, 5.0);
         assert_eq!(changed, 50.0);
         b.cropped = false;
-        assert!(difference(&a, &b).is_none());
+        assert!(difference(&a, &b).unwrap().is_none());
     }
 }

@@ -325,35 +325,45 @@ impl Pipeline {
 
     /// Runs every enabled step and records the output and page lineage.
     pub fn run_traced(&self, page: Page, ctx: &PageContext) -> Result<PipelineTrace> {
-        let mut stages = vec![TraceStage {
-            spec_index: None,
-            pages: vec![page],
-            parents: Vec::new(),
-            elapsed: Duration::ZERO,
-        }];
+        let mut stages = Vec::new();
+        self.run_observed(page, ctx, |spec_index, pages, parents, elapsed| {
+            stages.push(TraceStage {
+                spec_index,
+                pages: pages.to_vec(),
+                parents: parents.to_vec(),
+                elapsed,
+            });
+            Ok(())
+        })?;
+        Ok(PipelineTrace { stages })
+    }
+
+    /// Runs the pipeline while observing each stage without retaining its images.
+    ///
+    /// The observer receives the source first, then each enabled step. Parent
+    /// indices map output pages to the preceding stage. Observer time is not
+    /// included in the elapsed step time.
+    pub fn run_observed(
+        &self,
+        page: Page,
+        ctx: &PageContext,
+        mut observe: impl FnMut(Option<usize>, &[Page], &[usize], Duration) -> Result<()>,
+    ) -> Result<Vec<Page>> {
+        let mut pages = vec![page];
+        observe(None, &pages, &[], Duration::ZERO)?;
         for (index, step) in &self.steps {
             let start = Instant::now();
             let mut next = Vec::new();
             let mut parents = Vec::new();
-            for (parent, page) in stages
-                .last()
-                .expect("trace includes source")
-                .pages
-                .iter()
-                .enumerate()
-            {
-                let produced = step.apply(page.clone(), ctx)?;
+            for (parent, page) in pages.into_iter().enumerate() {
+                let produced = step.apply(page, ctx)?;
                 parents.extend(std::iter::repeat(parent).take(produced.len()));
                 next.extend(produced);
             }
-            stages.push(TraceStage {
-                spec_index: Some(*index),
-                pages: next,
-                parents,
-                elapsed: start.elapsed(),
-            });
+            observe(Some(*index), &next, &parents, start.elapsed())?;
+            pages = next;
         }
-        Ok(PipelineTrace { stages })
+        Ok(pages)
     }
 }
 
@@ -465,6 +475,31 @@ mod tests {
         );
         assert_ne!(result[0].image.to_rgb8(), result[1].image.to_rgb8());
         assert!(trace.lineage(2).is_err());
+        let mut observed = Vec::new();
+        let pages = pipeline
+            .run_observed(
+                trace.stages[0].pages[0].clone(),
+                &ctx,
+                |index, pages, parents, _| {
+                    observed.push((index, pages.len(), parents.to_vec()));
+                    Ok(())
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            observed,
+            vec![
+                (None, 1, vec![]),
+                (Some(0), 2, vec![0, 0]),
+                (Some(2), 2, vec![0, 1])
+            ]
+        );
+        assert_eq!(pages[1].image.to_rgb8(), result[1].image.to_rgb8());
+        assert!(pipeline
+            .run_observed(trace.stages[0].pages[0].clone(), &ctx, |_, _, _, _| Err(
+                Error::Pipeline("observer failed".into())
+            ),)
+            .is_err());
     }
 
     #[test]
