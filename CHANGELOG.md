@@ -2,6 +2,24 @@
 
 Changes are grouped by commit type and generated from the commit history.
 
+## [3.2.0] - 2026-12-18
+
+### Features
+
+- Make benchmark crop optional ([8a83351](https://github.com/EsOsO/komaink/commit/8a833514e0f3155ee1a93c5511cdeb4510241d10))
+- Save stage report images beside HTML ([a8d3b0b](https://github.com/EsOsO/komaink/commit/a8d3b0b8fb304dddf990db5e3e81c29c808abeeb))
+- Add interactive HTML stage comparison ([82a706d](https://github.com/EsOsO/komaink/commit/82a706d445c366786f3f4d7c439d1bbd28309d42))
+- Add disabled-step baseline to stage comparisons ([27561fc](https://github.com/EsOsO/komaink/commit/27561fcfa15e4110241e855812d6cba18445d8a2))
+- Compare pipeline stages in benchmarks ([47e9f55](https://github.com/EsOsO/komaink/commit/47e9f5554d6e1db0fb377428c30ab9d9c7073dc9))
+
+### Fixes
+
+- Limit memory used by stage comparisons ([8f0ef4a](https://github.com/EsOsO/komaink/commit/8f0ef4a5a0bf326b18356b579d5d0b91d4b378b0))
+
+### Refactor
+
+- Extract volume output writing ([e3402da](https://github.com/EsOsO/komaink/commit/e3402da2232468da950df7042d9b3a03334f5445))
+
 ## [1.1.0] - 2026-12-11
 
 ### Features
