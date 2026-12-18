@@ -198,6 +198,49 @@ fn process_page(
     Ok(ProcessedPage { encoded })
 }
 
+fn write_output(
+    plan: &PlannedVolume,
+    opts: &ConvertOptions,
+    mut info: ComicInfo,
+    direction: ReadingDirection,
+    encoded: Vec<(Encoded, bool)>,
+) -> Result<(usize, u64)> {
+    let digits = encoded.len().to_string().len().max(3);
+    let mut pages = Vec::with_capacity(encoded.len());
+    info.pages.clear();
+    for (i, (enc, double)) in encoded.into_iter().enumerate() {
+        info.pages.push(PageInfo {
+            image: i,
+            width: enc.width,
+            height: enc.height,
+            size: enc.bytes.len() as u64,
+            front_cover: i == 0,
+            double,
+        });
+        pages.push(OutputPage {
+            name: format!("{i:0digits$}.{}", enc.ext),
+            bytes: enc.bytes,
+        });
+    }
+    info.set("PageCount", &pages.len().to_string());
+    match direction {
+        ReadingDirection::Rtl => info.set("Manga", "YesAndRightToLeft"),
+        ReadingDirection::Ltr if info.get("Manga").is_none() => info.set("Manga", "No"),
+        ReadingDirection::Ltr => {}
+    }
+
+    let bytes_out = write_cbz(
+        &plan.output,
+        Some(&info.to_xml()),
+        &pages,
+        &cache_marker(&plan.fingerprint),
+    )?;
+    if opts.koreader {
+        koreader::write_sidecar(&plan.output, &info, direction, pages.len())?;
+    }
+    Ok((pages.len(), bytes_out))
+}
+
 /// Converts a planned volume. Never panics on bad input: failures are reported.
 pub fn convert_volume(
     plan: &PlannedVolume,
@@ -255,7 +298,7 @@ fn run_conversion(
         pages: loaded.pages.len(),
     });
 
-    let mut info = volume_info(loaded.comic_info.as_deref(), &plan.source, opts);
+    let info = volume_info(loaded.comic_info.as_deref(), &plan.source, opts);
     let direction = resolve_direction(opts.direction, &info);
     report.direction = Some(direction);
     let pipeline = Pipeline::build(&opts.pipeline)?;
@@ -296,40 +339,7 @@ fn run_conversion(
         )));
     }
 
-    let digits = encoded.len().to_string().len().max(3);
-    let mut pages = Vec::with_capacity(encoded.len());
-    info.pages.clear();
-    for (i, (enc, double)) in encoded.into_iter().enumerate() {
-        info.pages.push(PageInfo {
-            image: i,
-            width: enc.width,
-            height: enc.height,
-            size: enc.bytes.len() as u64,
-            front_cover: i == 0,
-            double,
-        });
-        pages.push(OutputPage {
-            name: format!("{i:0digits$}.{}", enc.ext),
-            bytes: enc.bytes,
-        });
-    }
-    info.set("PageCount", &pages.len().to_string());
-    match direction {
-        ReadingDirection::Rtl => info.set("Manga", "YesAndRightToLeft"),
-        ReadingDirection::Ltr if info.get("Manga").is_none() => info.set("Manga", "No"),
-        ReadingDirection::Ltr => {}
-    }
-
-    report.pages_out = pages.len();
-    report.bytes_out = write_cbz(
-        &plan.output,
-        Some(&info.to_xml()),
-        &pages,
-        &cache_marker(&plan.fingerprint),
-    )?;
-    if opts.koreader {
-        koreader::write_sidecar(&plan.output, &info, direction, pages.len())?;
-    }
+    (report.pages_out, report.bytes_out) = write_output(plan, opts, info, direction, encoded)?;
     Ok(())
 }
 
